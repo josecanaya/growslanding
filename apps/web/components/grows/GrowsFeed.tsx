@@ -9,8 +9,10 @@ import {
 } from 'lucide-react';
 import InvestmentRun, { roundLabel } from './InvestmentRun';
 import { Comments, FollowButton, PostActions } from './ObraSocial';
+import { ars, MilestoneList, PackagePlan, VisitRuler, WorkFigures } from './WorkPlan';
 import type { accountRole } from '@/lib/obras/feed-profile';
 import { feedPosts } from '@/lib/obras/feed-posts';
+import { controlVisits, publishedPlan, readPlanPost } from '@/lib/obras/published-plan';
 import type { WorkPost } from '@/lib/obras/publication';
 import type { PublicObra } from '@/lib/obras/publication';
 import type { ObraComment, ObraSocial } from '@/lib/obras/social';
@@ -64,10 +66,14 @@ function WorkAvatar({ work, size = 'size-11', rounded = 'rounded-full' }: { work
   </span>;
 }
 
+function shortDate(iso: string) {
+  return new Date(iso).toLocaleDateString('es-AR', { day: 'numeric', month: 'short', timeZone: 'America/Argentina/Buenos_Aires' });
+}
+
 function PublishedDate({ work }: { work: PublicObra }) {
   const date = work.publishedAt && new Date(work.publishedAt);
   if (!date || !Number.isFinite(date.getTime())) return null;
-  return <time dateTime={date.toISOString()}>{date.toLocaleDateString('es-AR', { day: 'numeric', month: 'short', timeZone: 'America/Argentina/Buenos_Aires' })}</time>;
+  return <time dateTime={date.toISOString()}>{shortDate(date.toISOString())}</time>;
 }
 
 function ProgressBar({ work, compact = false }: { work: PublicObra; compact?: boolean }) {
@@ -89,7 +95,7 @@ function ShareButton({ work, label = true }: { work: PublicObra; label?: boolean
   }
   return (
     <button type="button" onClick={share} aria-label={label ? undefined : 'Compartir ' + work.title}
-      className={label ? 'inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl text-sm text-[#3c5047] hover:bg-[#f4f5f0]' : 'grid size-11 place-items-center rounded-full border border-[#d5dccf] bg-white hover:bg-[#f4f5f0]'}>
+      className={label ? 'inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl text-sm text-[#3c5047] hover:bg-[#f4f5f0]' : 'grid size-11 place-items-center rounded-full border border-[#d5dccf] bg-white text-[#1d3329] hover:bg-[#f4f5f0]'}>
       <Share2 size={label ? 19 : 17} aria-hidden="true" />{label && (done ? 'Link copiado' : 'Compartir')}
     </button>
   );
@@ -118,6 +124,18 @@ function ProgressPost({ work, post, social, signedIn }: { work: PublicObra; post
   const cover = post?.coverUrl ? { src: post.coverUrl, render: true } : coverFor(work);
   const content = post?.text ?? work.summary;
   const published = post ? { ...work, publishedAt: post.publishedAt } : work;
+  const plan = post ? readPlanPost(post) : null;
+  // Sin portada, el avance solo acompaña a las novedades que hablan de avance.
+  const showProgress = Boolean(cover) || !post || post.category === 'avance';
+  const progress = (
+    <>
+      <span className="min-w-0 flex-1">
+        <span className={`block text-[13px] ${muted}`}>{work.stage || 'Avance de obra'}</span>
+        <ProgressBar work={work} />
+      </span>
+      <strong className={`text-2xl font-semibold tracking-tight ${ink}`}>{work.progress}%</strong>
+    </>
+  );
   return (
     <article className={card}>
       <div className="flex items-center gap-3 px-4 py-4 sm:px-5">
@@ -128,23 +146,25 @@ function ProgressPost({ work, post, social, signedIn }: { work: PublicObra; post
         </div>
         {social && <FollowButton obraId={work.id} initial={social} signedIn={signedIn} compact />}
       </div>
-      {post && <h3 className="px-4 pb-2 font-semibold sm:px-5">{post.title}</h3>}
-      {content && <p className="whitespace-pre-wrap px-4 pb-3.5 leading-relaxed sm:px-5">{content}</p>}
-      <Link href={workLink(work.id)} className="relative block">
-        {cover ? (
-          <>
-            <img src={cover.src} alt={cover.render ? `Render conceptual de ${work.title}` : `Portada de ${work.title}`} className="aspect-[4/5] w-full object-cover sm:aspect-[16/10]" />
-            {cover.render && <span className="absolute left-3.5 top-3.5 rounded-full bg-[#172c24]/90 px-2.5 py-1.5 text-xs text-white">Render conceptual</span>}
-          </>
-        ) : <div className="aspect-[16/9] w-full bg-[#e6eedf]" />}
-        <span className="absolute inset-x-3.5 bottom-3.5 flex items-center gap-3.5 rounded-2xl bg-white px-3.5 py-3">
-          <span className="min-w-0 flex-1">
-            <span className={`block text-[13px] ${muted}`}>{work.stage || 'Avance de obra'}</span>
-            <ProgressBar work={work} />
-          </span>
-          <strong className={`text-2xl font-semibold tracking-tight ${ink}`}>{work.progress}%</strong>
-        </span>
-      </Link>
+      {post && post.title !== work.title && <h3 className="px-4 pb-2 font-semibold sm:px-5">{post.title}</h3>}
+      {plan ? (
+        <div className="px-4 pb-3.5 sm:px-5">
+          {plan.intro && <p className="whitespace-pre-wrap leading-relaxed">{plan.intro}</p>}
+          <ul className="mt-3 divide-y divide-[#eef1ea] border-y border-[#eef1ea] text-sm">
+            {plan.packages.slice(0, 3).map((item) => (
+              <li key={item.code} className="flex items-baseline justify-between gap-4 py-2.5"><span>{item.name}</span><span className="shrink-0 font-semibold tabular-nums">{ars(item.cost)}</span></li>
+            ))}
+          </ul>
+          <Link href={workLink(work.id, '#plan')} className="mt-1 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold hover:underline">Ver los {plan.packages.length} paquetes{plan.totals ? ` · ${ars(plan.totals.base)}` : ''} <ArrowRight size={16} aria-hidden="true" /></Link>
+        </div>
+      ) : content && <p className="whitespace-pre-wrap px-4 pb-3.5 leading-relaxed sm:px-5">{content}</p>}
+      {cover ? (
+        <Link href={workLink(work.id)} className="relative block">
+          <img src={cover.src} alt={cover.render ? `Render conceptual de ${work.title}` : `Portada de ${work.title}`} className="aspect-[4/5] w-full object-cover sm:aspect-[16/10]" />
+          {cover.render && <span className="absolute left-3.5 top-3.5 rounded-full bg-[#172c24]/90 px-2.5 py-1.5 text-xs text-white">Render conceptual</span>}
+          <span className="absolute inset-x-3.5 bottom-3.5 flex items-center gap-3.5 rounded-2xl bg-white px-3.5 py-3">{progress}</span>
+        </Link>
+      ) : showProgress && <div className="mx-4 flex items-center gap-3.5 rounded-2xl bg-[#f4f5f0] px-3.5 py-3 sm:mx-5">{progress}</div>}
       <RoundStrip work={work} />
       <div className="mt-2 flex gap-1 px-2.5 pb-1.5 pt-2.5">
         {social && <PostActions obraId={work.id} title={work.title} initial={social} signedIn={signedIn} />}
@@ -227,36 +247,41 @@ function Opportunities({ projects }: { projects: PublicObra[] }) {
 function WorkDetail({ project, projects, role, social, comments, signedIn }: { project: PublicObra; projects: PublicObra[]; role: AccountRole | null; social?: ObraSocial; comments: ObraComment[] | null; signedIn: boolean }) {
   const cover = coverFor(project);
   const run = project.simulation;
+  const plan = publishedPlan(project);
+  const visits = controlVisits(project);
+  // El plan y el resumen ya tienen su lugar en la ficha: no se repiten como novedad.
+  const news = feedPosts([project]).flatMap(({ post }) => (post && post.id !== plan?.post.id && post.text !== project.summary ? [post] : []));
   return (
     <>
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <Link href="/inversores" className={`inline-flex min-h-11 items-center gap-2 text-sm ${muted}`}><ArrowLeft size={16} aria-hidden="true" /> Volver al feed</Link>
-      </div>
-      <div className="overflow-hidden rounded-3xl">
-        {cover ? (
+      <Link href="/inversores" className={`mb-3 inline-flex min-h-11 items-center gap-2 text-sm ${muted}`}><ArrowLeft size={16} aria-hidden="true" /> Volver al feed</Link>
+      <header className="overflow-hidden rounded-3xl bg-[#1d3329] text-white">
+        {cover && (
           <figure className="relative">
-            <img src={cover.src} alt={cover.render ? `Render conceptual de ${project.title}` : `Portada de ${project.title}`} className="h-[260px] w-full object-cover sm:h-[420px]" />
+            <img src={cover.src} alt={cover.render ? `Render conceptual de ${project.title}` : `Portada de ${project.title}`} className="h-[240px] w-full object-cover sm:h-[380px]" />
             {cover.render && <figcaption className="absolute right-4 top-4 rounded-full bg-[#172c24]/90 px-2.5 py-1.5 text-xs text-white">Render conceptual</figcaption>}
           </figure>
-        ) : <div className="h-40 bg-[#1d3329]" />}
-      </div>
-      <div className="relative -mt-11 flex flex-wrap items-end gap-4 px-2">
-        <span className="rounded-[24px] border-4 border-[#f4f5f0]"><WorkAvatar work={project} size="size-24" rounded="rounded-[20px]" /></span>
-        <div className="min-w-0 flex-[1_1_280px] pb-1">
-          <h1 className="text-3xl font-semibold tracking-tight">{project.title}</h1>
-          {project.location && <p className={`mt-1 text-sm ${muted}`}>{project.location}</p>}
+        )}
+        <div className="space-y-7 p-5 sm:p-8">
+          <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-5">
+            <div className="min-w-0 flex-[1_1_320px]">
+              <h1 className="text-balance text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">{project.title.replaceAll(' · ', '\u00a0· ')}</h1>
+              {project.location && <p className="mt-2 text-[#c9d6c2]">{project.location}</p>}
+            </div>
+            <div className="flex items-start gap-2">
+              {social && <FollowButton obraId={project.id} initial={social} signedIn={signedIn} onDark />}
+              <Link href={`/inversores?mapa=1&obra=${project.id}` as Route} aria-label="Ver en mapa" className="grid size-11 place-items-center rounded-full border border-[#d5dccf] bg-white text-[#1d3329] hover:bg-[#f4f5f0]"><MapPin size={17} aria-hidden="true" /></Link>
+              <ShareButton work={project} label={false} />
+            </div>
+          </div>
+          <WorkFigures work={project} plan={plan} visits={visits} />
+          {visits && <VisitRuler visits={visits} />}
         </div>
-        <div className="flex items-start gap-2 pb-1.5">
-          {social && <FollowButton obraId={project.id} initial={social} signedIn={signedIn} />}
-          <Link href={`/inversores?mapa=1&obra=${project.id}` as Route} aria-label="Ver en mapa" className="grid size-11 place-items-center rounded-full border border-[#d5dccf] bg-white hover:bg-[#f4f5f0]"><MapPin size={17} aria-hidden="true" /></Link>
-          <ShareButton work={project} label={false} />
-        </div>
-      </div>
+      </header>
 
       {project.round && <section id="inversion" className={`${card} mt-6 space-y-3 p-5`}><p className="text-xs uppercase tracking-widest">Ronda de ensayo · versión {project.round.version}</p><h2 className="text-2xl font-semibold">USD {Number(project.round.goal).toLocaleString('es-AR')} para este proyecto</h2><p className="text-sm">Cierre: {project.round.closes} · Expediente congelado</p><p className="whitespace-pre-wrap text-sm">{project.round.conditions}</p><p className="text-xs text-[#66745f]">Ensayo sin recepción de dinero ni emisión de MCU.</p><p className="break-all font-mono text-xs">SHA-256: {project.round.fingerprint}</p></section>}
       {Boolean(project.sisterIds?.length) && <section className={`${card} mt-5 p-5`}><h2 className="font-semibold">Obras hermanas</h2><div className="mt-3 flex flex-wrap gap-3">{project.sisterIds?.map((id,index)=><Link key={id} href={(`/inversores?obra=${id}`) as Route} className="rounded-full border px-4 py-2 text-sm">{projects.find(p=>p.id===id)?.title??('Conocé el proyecto '+(index+1))} ↗</Link>)}</div></section>}
-      <div className="mt-6 flex flex-wrap items-start gap-6">
-        <div className="flex min-w-0 flex-[999_1_520px] flex-col gap-5">
+      <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="flex min-w-0 flex-col gap-5">
           <section className={`${card} p-5`}>
             <div className="flex flex-wrap items-baseline justify-between gap-3">
               <h2 className="text-xl font-semibold tracking-tight">Así va la obra</h2>
@@ -266,7 +291,8 @@ function WorkDetail({ project, projects, role, social, comments, signedIn }: { p
               <div className="min-w-0 flex-1"><p className={`text-sm ${muted}`}>Avance físico publicado</p><ProgressBar work={project} /></div>
               <strong className="text-3xl font-semibold tracking-tight">{project.progress}%</strong>
             </div>
-            {project.summary && <p className="mt-4 whitespace-pre-wrap leading-relaxed">{project.summary}</p>}
+            {project.progress === 0 && <p className={`mt-2 text-sm ${muted}`}>Todavía no se publicaron avances de esta etapa.</p>}
+            {project.summary && <p className="mt-4 max-w-[70ch] whitespace-pre-wrap leading-relaxed">{project.summary}</p>}
           </section>
 
           {role === 'contratista' && project.contractorNotes && <section className={`${card} p-5`}>
@@ -274,55 +300,33 @@ function WorkDetail({ project, projects, role, social, comments, signedIn }: { p
             <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{project.contractorNotes}</p>
           </section>}
 
-          {comments && <Comments obraId={project.id} initial={comments} signedIn={signedIn} />}
+          {plan && <div id="plan" className="scroll-mt-24"><PackagePlan plan={plan} published={shortDate(plan.post.publishedAt)} /></div>}
 
-          {Boolean(project.posts?.length) && <section className="space-y-5" aria-label="Publicaciones de esta obra">
-            {feedPosts([project]).map(({ key, post }) => <ProgressPost key={key} work={project} post={post} signedIn={signedIn} />)}
+          {news.length > 0 && <section aria-labelledby="novedades" className="space-y-4">
+            <h2 id="novedades" className="text-xl font-semibold tracking-tight">Novedades</h2>
+            {news.map((post) => (
+              <article key={post.id} className={card}>
+                {post.coverUrl && <img src={post.coverUrl} alt={`Render conceptual de ${project.title}`} loading="lazy" className="aspect-[16/9] w-full object-cover" />}
+                <div className="p-5">
+                  <h3 className="font-semibold">{post.title}</h3>
+                  <p className={`mt-0.5 text-[13px] ${muted}`}>{post.author} · {shortDate(post.publishedAt)}</p>
+                  <p className="mt-3 max-w-[70ch] whitespace-pre-wrap leading-relaxed">{post.text}</p>
+                </div>
+              </article>
+            ))}
           </section>}
-
-          <section aria-labelledby="actividad" className="space-y-0">
-            <h2 id="actividad" className="mb-3 text-xl font-semibold tracking-tight">Actividad</h2>
-            {project.milestones.length ? (
-              <ol>
-                {project.milestones.map((milestone, index) => {
-                  const last = index === project.milestones.length - 1;
-                  const ok = milestone.status === 'validado';
-                  return (
-                    <li key={index} className="flex gap-4">
-                      <div className="flex w-11 shrink-0 flex-col items-center">
-                        <span className={`grid size-11 place-items-center rounded-full ${ok ? 'bg-[#e6eedf] text-[#2f5a2a]' : 'bg-white text-[#5a6b61] ring-1 ring-[#d5dccf]'}`}><CheckCircle2 size={20} aria-hidden="true" /></span>
-                        {!last && <span className="w-0.5 flex-1 bg-[#dfe5da]" />}
-                      </div>
-                      <div className={`min-w-0 flex-1 ${last ? '' : 'pb-6'}`}>
-                        <p className="mt-2.5"><strong>{ok ? 'Hito validado:' : 'Hito:'}</strong> {milestone.title}</p>
-                        <p className={`mt-0.5 text-sm ${muted}`}>{statuses[milestone.status]}</p>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ol>
-            ) : <p className={`${card} p-5 text-sm ${muted}`}>Todavía no hay actividad publicada.</p>}
-          </section>
         </div>
 
-        <aside className="flex min-w-[280px] max-w-[400px] flex-[1_1_340px] flex-col gap-4 lg:sticky lg:top-24">
+        <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-24 lg:row-span-2">
           {run && <InvestmentRun run={run} />}
           {!run && !project.round && role === 'inversor' && project.investorNotes && <section id="inversion" className={`${card} p-5`}>
             <h2 className="font-semibold">Seguimiento de inversión</h2>
             <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{project.investorNotes}</p>
           </section>}
-          {project.milestones.length > 0 && <section className={`${card} p-[18px]`}>
-            <h2 className="text-[15px] font-semibold">Hitos</h2>
-            <ul className="mt-2 divide-y divide-[#eef1ea]">
-              {project.milestones.map((milestone, index) => (
-                <li key={index} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-                  <span>{milestone.title}</span>
-                  <span className="shrink-0 rounded-full bg-[#e6eedf] px-2.5 py-1 text-xs font-semibold text-[#2f5a2a]">{statuses[milestone.status]}</span>
-                </li>
-              ))}
-            </ul>
-          </section>}
+          <MilestoneList work={project} visits={visits} />
         </aside>
+
+        {comments && <Comments obraId={project.id} initial={comments} signedIn={signedIn} />}
       </div>
     </>
   );

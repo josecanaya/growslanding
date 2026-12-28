@@ -12,7 +12,7 @@ export default function ClienteTareasObraEditorPage() {
 
   return <>
     <div className="border-b bg-[#f5f7f4] px-4 py-2 text-sm text-[#19362d]">
-      <Link href={('/obras/' + obraId) as Route}>← Espacio de obra · agentes, presupuestos y publicación</Link>
+      <Link href={('/obras/' + obraId) as Route}>← Volver al plan de la obra</Link>
     </div>
     <CanvasObraEditor obraId={obraId} />
   </>;

@@ -2,89 +2,173 @@
 
 import Link from 'next/link';
 import type { Route } from 'next';
-import { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, MoreHorizontal, Undo2 } from 'lucide-react';
+import { logout } from '@/lib/auth';
+import { getBrowserSupabaseClient } from '@/lib/supabase/browser-client';
+import { STAGES, addPhase, addPredecessor, addTask, moveTask, phaseIdOf, predecessorsOf, removeNode, removePredecessor, stageStatus, updateNode, viewPlan, type StageId } from '@/lib/obras/planner';
 import PublicationEditor from './PublicationEditor';
-import type { Procurement, comparableQuotes } from '@/lib/obras/procurement';
+import NodePanel from './planner/NodePanel';
+import PlanBoard from './planner/PlanBoard';
+import StageBar from './planner/StageBar';
+import { Empty, PackagesView, QuotesView, RoundView, WorkView, type Round, type Work } from './planner/StageViews';
+import { usePlan, type PlanError } from './planner/usePlan';
+import { card, days, money, primary, secondary } from './planner/ui';
 
-type Workspace = Procurement & {
-  obra: { id: string; name: string; objetivo_texto: string | null; estado: string | null };
-  comparisons: ReturnType<typeof comparableQuotes>;
-};
-const tabs = ['Resumen', 'Presupuestos', 'Publicación'] as const;
+type View = StageId | 'publicacion';
+type Studio = { profile: unknown; rounds: Round[] };
+const NO_WORK: Work = { tasks: [], quotes: [], comparisons: [] };
+
+function AccessProblem({ obraId, error, retry }: { obraId: string; error: PlanError; retry: () => void }) {
+  const router = useRouter();
+  const [email, setEmail] = useState<string | null>(null);
+  const login = '/auth/login?redirect=' + encodeURIComponent('/obras/' + obraId);
+  useEffect(() => {
+    if (error.status === 403) void getBrowserSupabaseClient().auth.getUser().then(({ data }) => setEmail(data.user?.email ?? null)).catch(() => {});
+  }, [error.status]);
+  const title = error.status === 401 ? 'Ingresá para ver la obra' : error.status === 403 ? 'Esta obra es de otra cuenta' : 'No pudimos abrir la obra';
+  return <section role="alert" className={`${card} mx-auto max-w-lg px-6 py-10 text-center`}>
+    <h1 className="text-xl font-semibold">{title}</h1>
+    <p className="mt-2 text-sm text-[#5c7266]">{error.status === 403 ? (email ? `Entraste como ${email}, que no tiene permiso para editarla.` : 'Tu cuenta no tiene permiso para editarla.') : error.status === 401 ? '' : error.message}</p>
+    <div className="mt-5 flex justify-center gap-2">{error.status === 401 ? <Link href={login as Route} className={primary}>Ingresar</Link>
+      : error.status === 403 ? <button type="button" onClick={() => void logout({ router, redirectTo: login })} className={primary}>Cambiar de cuenta</button>
+      : <button type="button" onClick={retry} className={primary}>Reintentar</button>}</div>
+  </section>;
+}
 
 export default function ObraWorkspace({ obraId }: { obraId: string }) {
-  const [data, setData] = useState<Workspace | null>(null);
-  const [error, setError] = useState('');
-  const [unauthorized, setUnauthorized] = useState(false);
-  const [tab, setTab] = useState<typeof tabs[number]>('Resumen');
-  const load = useCallback(async () => {
-    setError('');
-    try {
-      const response = await fetch('/api/obras/' + obraId + '/espacio', { cache: 'no-store' });
-      const result = await response.json();
-      if (!response.ok) {
-        setUnauthorized(response.status === 401);
-        throw new Error(result.error);
-      }
-      setData(result);
-    } catch (err) { setError(err instanceof Error ? err.message : 'No se pudo cargar la obra.'); }
+  const router = useRouter();
+  const store = usePlan(obraId);
+  const { plan, change, flush } = store;
+  const [work, setWork] = useState<Work>(NO_WORK);
+  const [studio, setStudio] = useState<Studio | null>(null);
+  const [extraError, setExtraError] = useState(false);
+  const [chosen, setChosen] = useState<View | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const menu = useRef<HTMLDetailsElement>(null);
+
+  const loadExtra = useCallback(async () => {
+    const read = async (path: string) => {
+      const response = await fetch(`/api/obras/${obraId}/${path}`, { cache: 'no-store' });
+      if (!response.ok) throw new Error(path);
+      return response.json();
+    };
+    const [space, private_] = await Promise.allSettled([read('espacio'), read('estudio')]);
+    if (space.status === 'fulfilled') setWork(space.value);
+    if (private_.status === 'fulfilled') setStudio(private_.value);
+    setExtraError(space.status === 'rejected' || private_.status === 'rejected');
   }, [obraId]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void loadExtra(); }, [loadExtra]);
+  useEffect(() => {
+    const read = () => {
+      const wanted = new URLSearchParams(window.location.search).get('vista');
+      setChosen(wanted === 'publicacion' || STAGES.some((stage) => stage.id === wanted) ? wanted as View : null);
+    };
+    read();
+    window.addEventListener('popstate', read);
+    return () => window.removeEventListener('popstate', read);
+  }, []);
 
+  const view = useMemo(() => viewPlan(plan), [plan]);
+  const published = useMemo(() => new Set(work.tasks.flatMap((task) => (task.canvas_node_id ? ['cn-' + task.canvas_node_id.toLowerCase()] : []))), [work.tasks]);
+  const status = useMemo(() => {
+    const approved = new Set(work.quotes.filter((quote) => ['aprobado', 'aceptado'].includes((quote.estado ?? '').toLowerCase())).map((quote) => quote.tarea_id));
+    return stageStatus(view, {
+      rounds: studio?.rounds.length ?? 0, published: plan.nodes.filter((node) => published.has(node.id)).length, approved: approved.size,
+      started: work.tasks.filter((task) => task.estado !== 'pendiente').length, validated: work.tasks.filter((task) => task.estado === 'validada').length,
+    });
+  }, [view, work, studio, plan.nodes, published]);
 
-  return <main className="min-h-screen bg-[#f5f7f4] px-5 py-6 pb-28 text-[#19362d]">
-    <div className="mx-auto max-w-6xl space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <Link href="/inversores" className="text-2xl font-bold">Grows.</Link>
-        <nav className="flex flex-wrap gap-4 text-sm">
-          <Link href="/inversores">Feed público</Link>
-          <Link href="/cliente/dashboard">Mis proyectos</Link><Link href={"/proyectista/automatizacion" as Route}>Carga automática</Link>
-          <Link href={('/acceder?sector=trabajo&obra=' + obraId) as Route}>Espacio de contratista</Link>
-        </nav>
+  const active: View = chosen ?? (view.phases.length ? 'plan' : 'fases');
+  const frozen = Boolean(studio?.rounds.length);
+  // Sin saber si hay una ronda abierta no dejamos editar: el servidor rechazaría los cambios.
+  const editable = studio != null && !frozen && store.saveState !== 'conflicto';
+  const selected = plan.nodes.find((node) => node.id === selectedId) ?? null;
+  const selectedRow = view.phases.flatMap((phase) => phase.rows).find((row) => row.task.id === selectedId);
+  const related = useMemo(() => new Set(selectedId ? predecessorsOf(plan, selectedId).map((node) => node.id) : []), [plan, selectedId]);
+  const closePanel = useCallback(() => setSelectedId(null), []);
+
+  // La publicación comparte la revisión con el plan: al volver hay que leer la nueva.
+  const { reload } = store;
+  const previousView = useRef<View | null>(null);
+  useEffect(() => {
+    if (previousView.current === 'publicacion' && active !== 'publicacion') void reload();
+    previousView.current = active;
+  }, [active, reload]);
+
+  async function open(next: View) {
+    if (next === 'publicacion' && !await flush()) return;
+    setSelectedId(null);
+    setChosen(next);
+    menu.current?.removeAttribute('open');
+    window.history.pushState(null, '', `?vista=${next}`);
+  }
+  async function go(href: string) {
+    if (await flush()) router.push(href as Route);
+  }
+  async function publish() {
+    if (!await flush()) return 'Primero hay que guardar los cambios del plan.';
+    try {
+      const response = await fetch(`/api/obras/${obraId}/canvas/publicar-tareas`, { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+      const body = await response.json().catch(() => ({}));
+      await loadExtra();
+      if (!response.ok || !body.ok) return body.error ?? 'No se pudieron publicar las tareas.';
+      return body.createdTasks ? `Listo: ${body.createdTasks} ${body.createdTasks === 1 ? 'tarea publicada' : 'tareas publicadas'}.` : body.warnings?.[0] ?? 'No había tareas nuevas para publicar.';
+    } catch { return 'No pudimos confirmar la publicación. Recargá antes de reintentar.'; }
+  }
+
+  const editor = `/cliente/tareas/${obraId}/editor`;
+  const studioPath = `/obras/${obraId}/estudio`;
+  const saveText = { guardado: 'Guardado', pendiente: 'Guardando…', guardando: 'Guardando…', error: 'Sin guardar', conflicto: 'Sin guardar' }[store.saveState];
+  const links: [string, string][] = [['Ver como lienzo', editor], ['Ficha, ronda y adicionales', studioPath], ['Ver perfil público', `/inversores?obra=${obraId}`],
+    ['Conectar Claude o ChatGPT', '/conexiones'], ['Carga automática', '/proyectista/automatizacion'], ['Espacio de contratista', `/acceder?sector=trabajo&obra=${obraId}`]];
+
+  return <div className="min-h-screen bg-[#f3f6f2] pb-28 text-[#19362d]">
+    <div className="mx-auto max-w-[88rem] space-y-5 px-4 py-4 sm:px-6">
+      <header className="flex items-center gap-2">
+        <button type="button" onClick={() => void go('/cliente/dashboard')} aria-label="Mis proyectos" className="-ml-2 rounded-full p-2.5 hover:bg-white"><ArrowLeft className="h-5 w-5" /></button>
+        <div className="min-w-0 flex-1">{!store.error && <><h1 className="truncate text-lg font-semibold sm:text-xl">{store.name || 'Cargando obra…'}</h1>
+          {view.tasks > 0 && <p className="truncate text-sm text-[#5c7266]">{days(view.days)} · {money(view.cost, view.currency)}</p>}</>}</div>
+        {!store.loading && !store.error && <>
+          <span role="status" className={`hidden text-xs sm:block ${store.saveMessage ? 'font-medium text-[#973f1b]' : 'text-[#5c7266]'}`}>{saveText}</span>
+          <button type="button" onClick={store.undo} disabled={!store.canUndo || !editable} aria-label="Deshacer" title="Deshacer" className="rounded-full p-2.5 hover:bg-white disabled:opacity-30"><Undo2 className="h-5 w-5" /></button>
+          <details ref={menu} className="relative"><summary aria-label="Más opciones" className="cursor-pointer list-none rounded-full p-2.5 hover:bg-white [&::-webkit-details-marker]:hidden"><MoreHorizontal className="h-5 w-5" /></summary>
+            <div className="absolute right-0 z-50 mt-1 w-64 rounded-2xl border border-[#e1e8e0] bg-white p-2 shadow-xl">
+              <button type="button" onClick={() => void open('publicacion')} className="block w-full rounded-xl px-3 py-2.5 text-left text-sm hover:bg-[#f0f4ef]">Editar publicación</button>
+              {links.map(([label, href]) => <button key={href} type="button" onClick={() => void go(href)} className="block w-full rounded-xl px-3 py-2.5 text-left text-sm hover:bg-[#f0f4ef]">{label}</button>)}
+            </div></details>
+        </>}
       </header>
-      {error ? <section role="alert" className="rounded-2xl border bg-white p-6"><p>{error}</p>
-        {unauthorized ? <Link href={('/auth/login?redirect=' + encodeURIComponent('/obras/' + obraId)) as Route} className="mt-4 inline-block underline">Ingresar</Link> : <button onClick={load} className="mt-4 underline">Reintentar</button>}
-      </section> : !data ? <p role="status">Cargando la obra compartida…</p> : <>
-        <section className="space-y-3">
-          <p className="text-xs uppercase tracking-widest text-[#718274]">Espacio de obra</p>
-          <h1 className="text-3xl font-semibold">{data.obra.name}</h1>
-          <p className="text-[#62776b]">{data.obra.objetivo_texto}</p>
-          <div className="flex flex-wrap gap-3"><Link href={('/obras/' + obraId + '/estudio') as Route} className="rounded-lg bg-[#19362d] px-4 py-3 text-white">Estudio del proyectista y rondas</Link>
-            <Link href={('/cliente/tareas/' + obraId + '/editor') as Route} className="rounded-lg bg-[#19362d] px-4 py-3 text-white">Organizar trabajos y pliegos</Link>
-            <Link href={"/conexiones" as Route} className="rounded-lg border border-[#bfd0bd] bg-white px-4 py-3">Conectar Claude o ChatGPT</Link>
-            <Link href={('/inversores?obra=' + obraId) as Route} className="rounded-lg border border-[#bfd0bd] bg-white px-4 py-3">Ver publicación</Link>
-          </div>
-        </section>
-        <nav aria-label="Secciones de la obra" className="flex gap-2 border-b border-[#dfe6df]">
-          {tabs.map((item) => <button key={item} onClick={() => setTab(item)} aria-current={tab === item ? 'page' : undefined} className={`px-4 py-3 text-sm ${tab === item ? 'border-b-2 border-[#19362d] font-semibold' : ''}`}>{item}</button>)}
-        </nav>
-        {tab === 'Publicación' ? <section className="rounded-2xl border border-[#dfe6df] bg-white p-6"><PublicationEditor obraId={obraId} /></section> : tab === 'Resumen' ? <>
-          <section className="grid gap-4 sm:grid-cols-3">
-            {[['Trabajos publicados', data.tasks.length], ['Cotizaciones registradas', data.quotes.length], ['Trabajos validados', data.tasks.filter((task) => task.estado === 'validada').length]].map(([label, value]) =>
-              <div key={label} className="rounded-2xl border border-[#dfe6df] bg-white p-5"><p className="text-sm text-[#62776b]">{label}</p><strong className="mt-2 block text-3xl">{value}</strong></div>)}
-          </section>
-          <section className="space-y-4 rounded-2xl border border-[#dfe6df] bg-white p-6">
-            <h2 className="text-xl font-semibold">Trabajar con tu IA</h2>
-            <p className="text-sm text-[#62776b]">Conectá Claude o ChatGPT a GROWS para consultar el proyecto, preparar tareas y pliegos, editar publicaciones y trabajar con los permisos de tu cuenta. Los cambios se guardan en esta misma obra.</p>
-            <Link href={"/conexiones" as Route} className="inline-block rounded-lg border px-4 py-2">Administrar conexiones y permisos</Link>
-          </section>
-          <section className="overflow-x-auto rounded-2xl border border-[#dfe6df] bg-white p-6">
-            <h2 className="mb-4 text-xl font-semibold">Estado de los trabajos</h2>
-            {!data.tasks.length ? <p>Publicá los trabajos desde el plan para iniciar la contratación y el seguimiento.</p> : <table className="w-full text-left text-sm"><thead><tr><th className="py-3">Trabajo</th><th>Etapa</th><th>Estado</th><th>Avance</th></tr></thead><tbody>{data.tasks.map((task) => <tr key={task.id} className="border-t border-[#e1e7df]"><td className="py-3">{task.title}</td><td>{task.etapa || '—'}</td><td>{task.estado}</td><td>{task.avance == null ? 'Sin informar' : task.avance + '%'}</td></tr>)}</tbody></table>}
-          </section>
-        </> : <section className="space-y-5 rounded-2xl border border-[#dfe6df] bg-white p-6">
-          <h2 className="text-xl font-semibold">Cotizaciones por trabajo y alcance</h2>
-          <p className="text-sm text-[#62776b]">Las ofertas se agrupan por tarea, moneda, cantidad y unidad. Revisá los plazos y las observaciones antes de adjudicar.</p>
-          {data.comparisons.map((group, index) => <div key={index} className="overflow-x-auto rounded-xl border p-4">
-            <h3 className="font-semibold">{data.tasks.find((task) => task.id === group.taskId)?.title || 'Trabajo'}</h3>
-            <p className="my-2 text-xs">{group.currency} · {group.quantity == null ? 'Cantidad sin informar' : group.quantity} {group.unit || ''}</p>
-            <table className="w-full text-left text-sm"><thead><tr><th>Oferta</th><th>Monto</th><th>Plazo</th><th>Estado</th><th>Observaciones</th></tr></thead><tbody>{group.quotes.map((quote) => <tr key={quote.id} className="border-t"><td className="py-3">{quote.id.slice(0, 8)}</td><td>{Number(quote.monto).toLocaleString('es-AR')} {group.currency}</td><td>{quote.dias_reales == null ? 'Sin informar' : quote.dias_reales + ' días'}</td><td>{quote.estado}</td><td className="max-w-xs break-words">{quote.notas || '—'}</td></tr>)}</tbody></table>
-          </div>)}
-          {!data.comparisons.length && <p>Todavía no hay ofertas enviadas con moneda y monto para comparar.</p>}
-          <p className="text-sm text-[#62776b]">{data.quotes.length} registros de cotización en la obra, incluidas solicitudes y borradores.</p>
-          <Link href={("/cliente/presupuesto?obra=" + obraId) as Route} className="inline-block rounded-lg bg-[#19362d] px-4 py-3 text-white">Revisar y adjudicar presupuestos</Link>
-        </section>}
+
+      {store.error ? <AccessProblem obraId={obraId} error={store.error} retry={() => { void store.reload(); void loadExtra(); }} /> : store.loading ? <div role="status" aria-label="Cargando" className="space-y-4"><div className="h-20 animate-pulse rounded-2xl bg-white" /><div className="h-96 animate-pulse rounded-2xl bg-white" /></div> : <>
+        <StageBar status={status} active={active === 'publicacion' ? null : active} onSelect={(id) => void open(id)} />
+        {store.saveMessage && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl bg-[#fbeee8] px-4 py-3 text-sm text-[#7a3115]"><span className="flex-1">{store.saveMessage}</span>
+          <button type="button" className={secondary} onClick={() => { if (store.saveState === 'conflicto') void store.reload(); else void flush(); }}>{store.saveState === 'conflicto' ? 'Recargar y descartar mis cambios' : 'Reintentar'}</button></div>}
+        {extraError && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl bg-[#fbeee8] px-4 py-3 text-sm text-[#7a3115]"><span className="flex-1">No pudimos cargar una parte de la obra.</span><button type="button" onClick={() => void loadExtra()} className={secondary}>Reintentar</button></div>}
+        {frozen && (active === 'plan' || active === 'fases') && <p className="rounded-xl bg-[#e5efe4] px-4 py-3 text-sm">El plan quedó fijo al abrir la ronda.</p>}
+
+        {(active === 'plan' || active === 'fases') && <div className={selected ? 'grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_21rem]' : ''}>
+          <PlanBoard view={view} detail={active === 'plan'} editable={editable} selectedId={selectedId} related={related}
+            onSelect={(id) => setSelectedId(id === selectedId ? null : id)} onOpenPhase={() => void open('plan')}
+            onAddPhase={(title) => change((current) => addPhase(current, title))}
+            onAddTasks={(phase, tasks) => change((current) => tasks.reduce((next, task) => addTask(next, phase, task), current))}
+            onDuration={(id, value) => change((current) => updateNode(current, id, { duracionDias: value }))} />
+          {selected && <NodePanel key={selected.id} plan={plan} node={selected} row={selectedRow} currency={view.currency} editable={editable}
+            published={plan.nodes.some((node) => published.has(node.id) && (node.id === selected.id || phaseIdOf(plan.nodes, node.id) === selected.id))}
+            onChange={(changes) => change((current) => updateNode(current, selected.id, changes))}
+            onMove={(phase) => change((current) => moveTask(current, selected.id, phase))}
+            onRemove={() => { change((current) => removeNode(current, selected.id)); setSelectedId(null); }} onClose={closePanel} onSelect={setSelectedId}
+            onAddPrevious={(id) => change((current) => addPredecessor(current, selected.id, id))} onRemovePrevious={(id) => change((current) => removePredecessor(current, selected.id, id))} />}
+        </div>}
+        {active === 'ronda-inicial' && <Empty title="Ronda inicial: próximamente" text="Hoy la app permite una sola ronda por obra, con el plan ya terminado. Podés empezar por las fases."><button type="button" onClick={() => void open('fases')} className={primary}>Ir a las fases</button></Empty>}
+        {active === 'ronda' && <RoundView view={view} round={studio?.rounds[0]} profileReady={Boolean(studio?.profile)} go={(href) => void go(href)} studio={studioPath} />}
+        {active === 'pliegos' && <PackagesView plan={plan} view={view} publishedIds={published} canPublish={studio != null} onPublish={publish} go={(href) => void go(href)} editor={`${editor}?panel=presupuestos`} />}
+        {active === 'aprobacion' && <QuotesView work={work} go={(href) => void go(href)} approve={`/cliente/presupuesto?obra=${obraId}`} />}
+        {active === 'ejecucion' && <WorkView tasks={work.tasks} title="La obra todavía no arrancó" text="Los trabajos aparecen acá cuando los publicás desde Pliegos." go={(href) => void go(href)} detail={`/cliente/tareas/${obraId}`} />}
+        {active === 'certificacion' && <WorkView tasks={work.tasks.filter((task) => ['para_validar', 'validada'].includes(task.estado))} title="Nada para certificar todavía" text="Vas a ver acá los trabajos terminados que esperan tu revisión." go={(href) => void go(href)} detail={`/cliente/tareas/${obraId}`} />}
+        {active === 'publicacion' && <section className={`${card} p-6`}><PublicationEditor obraId={obraId} /></section>}
       </>}
     </div>
-  </main>;
+  </div>;
 }

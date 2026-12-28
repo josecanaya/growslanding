@@ -72,6 +72,9 @@ export function CanvasObraEditor({ obraId }: Props) {
   const [editorTab, setEditorTab] = useState<EditorTab>('canvas');
   const [canvasZoomPct, setCanvasZoomPct] = useState<number | null>(null);
   const [panel, setPanel] = useState<string | null>(null);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('panel') === 'presupuestos') setPanel('presupuestos');
+  }, []);
   const [atajosOpen, setAtajosOpen] = useState(false);
   const [filtrosBloqueadas, setFiltrosBloqueadas] = useState(false);
   const [filtrosCriticas, setFiltrosCriticas] = useState(false);

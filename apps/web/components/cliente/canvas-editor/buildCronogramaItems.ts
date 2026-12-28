@@ -95,13 +95,55 @@ function scheduleTasksInContainer(
   return result;
 }
 
+/**
+ * CPM único para toda la obra cuando hay dependencias entre tareas de distintas fases.
+ * Esas dependencias mandan: encadenar las fases enteras las contradice y borra las holguras.
+ * Un vínculo entre dos contenedores vale para todas sus tareas. Null si no aplica o hay un ciclo.
+ */
+function scheduleAcrossContainers(
+  tasks: CanvasNode[],
+  nodes: CanvasNode[],
+  edges: CanvasPrecedenceEdge[],
+): Map<string, { es: number; ef: number; isCritical: boolean }> | null {
+  const parentOf = new Map(tasks.map((t) => [t.id, t.parentId]));
+  const crosses = edges.some(
+    (e) =>
+      parentOf.has(e.sourceId) &&
+      parentOf.has(e.targetId) &&
+      parentOf.get(e.sourceId) !== parentOf.get(e.targetId),
+  );
+  if (!crosses) return null;
+
+  const tasksUnder = (id: string) =>
+    parentOf.has(id) ? [id] : collectDescendantTasks(nodes, id).map((t) => t.id);
+  const expanded = edges.flatMap((e) => {
+    const targets = tasksUnder(e.targetId);
+    return tasksUnder(e.sourceId).flatMap((sourceId) =>
+      targets.map((targetId) => ({ ...e, id: `${e.id}:${sourceId}:${targetId}`, sourceId, targetId })),
+    );
+  });
+  const withDuration = tasks.map((t) => ({
+    ...t,
+    duracionDias: Math.max(1, Math.round(t.duracionDias ?? 1)),
+  }));
+  const cpm = computeCanvasTaskCpm(withDuration, expanded);
+  if (!cpm) return null;
+  return new Map(
+    tasks.map((t) => {
+      const row = cpm.byId.get(t.id)!;
+      return [t.id, { es: row.es, ef: row.ef, isCritical: Boolean(t.esCritica) || row.isCritical }];
+    }),
+  );
+}
+
 /** Programación jerárquica: CPM por contenedor de tareas + CPM entre fases. */
 export function computeGlobalTaskSchedule(
   nodes: CanvasNode[],
   edges: CanvasPrecedenceEdge[],
 ): Map<string, { es: number; ef: number; isCritical: boolean }> {
   const tasks = nodes.filter((n) => n.type === 'tarea');
-  const byId = byIdMap(nodes);
+  const linked = scheduleAcrossContainers(tasks, nodes, edges);
+  if (linked) return linked;
   const absolute = new Map<string, { es: number; ef: number; isCritical: boolean }>();
 
   const containerIds = new Set(tasks.map((t) => t.parentId).filter(Boolean) as string[]);

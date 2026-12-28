@@ -23,7 +23,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     }
     const results = await Promise.all([
       db.from('obras').select('id,name,canvas_ui').eq('id', id).single(),
-      db.from('canvas_nodes').select('id,title,type,metadata,capital_amount,planned_duration_days').eq('obra_id',id).order('sort_order'),
+      db.from('canvas_nodes').select('id,title,type,metadata,capital_amount,capital_currency,planned_duration_days').eq('obra_id',id).order('sort_order'),
       db.from('canvas_edges').select('source_node_id,target_node_id').eq('obra_id',id),
       db.from('canvas_budget_groups').select('id,name,status').eq('obra_id',id),
       db.from('project_rounds').select('id,version,goal,closes,conditions,fingerprint,created_at,mode').eq('obra_id',id).order('version'),

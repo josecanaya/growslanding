@@ -1,7 +1,13 @@
 'use client';
 
+import { Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { SectionHeader } from '@/components/cliente/SectionHeader';
 import { ValidarSection } from '@/components/cliente/ValidarSection';
+
+function ValidarObra() {
+  return <ValidarSection obraId={useSearchParams().get('obra')} />;
+}
 
 export default function ClienteValidarPage() {
   return (
@@ -9,9 +15,9 @@ export default function ClienteValidarPage() {
       <SectionHeader
         eyebrow="Control de calidad"
         title="Validaciones pendientes"
-        description="Las tareas se muestran cuando hay bloques en estado «para validar». Podés validar o rechazar cada bloque; los cambios se guardan en el servidor."
+        description="Revisá los trabajos que esperan tu visto bueno. Al certificar, sube el avance de la obra."
       />
-      <ValidarSection />
+      <Suspense fallback={<p className="text-sm text-slate-600">Cargando…</p>}><ValidarObra /></Suspense>
     </div>
   );
 }

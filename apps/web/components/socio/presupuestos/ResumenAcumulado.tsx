@@ -1,12 +1,13 @@
 'use client';
 
 import { DollarSign, Calendar } from 'lucide-react';
-import { formatPesos, formatArgentineNumber } from '@/lib/utils/format';
+import { formatMoneda, formatArgentineNumber } from '@/lib/utils/format';
 import { cn } from '@/lib/utils';
 
 interface ResumenAcumuladoProps {
   totalDias: number;
   totalMonto: number;
+  moneda?: string | null;
   cantidadTareas: number;
   /** Partidas con monto + plazo completos (u enviadas/aprobadas) en la etapa activa */
   partidasCompletas?: number;
@@ -17,6 +18,7 @@ interface ResumenAcumuladoProps {
 export function ResumenAcumulado({
   totalDias,
   totalMonto,
+  moneda,
   cantidadTareas,
   partidasCompletas,
   partidasTotal,
@@ -74,7 +76,7 @@ export function ResumenAcumulado({
                 stitchMode ? 'text-[#191c1e]' : 'text-slate-900',
               )}
             >
-              {formatPesos(totalMonto)}
+              {formatMoneda(totalMonto, moneda)}
             </div>
           </div>
           <div className={cn('rounded-lg p-1.5', stitchMode ? 'bg-[#163274]/10' : 'bg-slate-200')}>

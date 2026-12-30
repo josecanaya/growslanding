@@ -1,42 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServiceSupabaseClient } from '@/lib/supabase-server';
+import { requireOrgResponsable, respuestaSinAcceso } from '@/lib/obra-access';
 import { z } from 'zod';
 
 const CrearInvitacionSchema = z.object({
   nombre: z.string().min(2, 'El nombre debe tener al menos 2 caracteres'),
   email: z.string().email('Email inválido'),
-  telefono: z.string().min(1, 'El teléfono es requerido'),
+  telefono: z.string().trim().regex(/^[0-9+()\-\s.]{6,30}$/, 'Revisá el teléfono'),
   especialidad: z.string().min(1, 'La especialidad es requerida'),
 });
 
 export async function POST(request: NextRequest) {
   try {
-    console.log('[INVITACIONES_CREAR] Iniciando request');
-    const body = await request.json();
-    console.log('[INVITACIONES_CREAR] Body recibido:', body);
-    
-    const organizacionId = request.headers.get('x-organizacion-id');
-    const usuarioId = request.headers.get('x-usuario-id');
-    console.log('[INVITACIONES_CREAR] Headers:', { organizacionId, usuarioId });
-
-    if (!organizacionId || !usuarioId) {
-      console.error('[INVITACIONES_CREAR] Headers faltantes:', { organizacionId, usuarioId });
-      return NextResponse.json(
-        { 
-          success: false, 
-          error: 'Organización y usuario requeridos',
-          details: 'No se encontraron los headers x-organizacion-id o x-usuario-id. Asegúrate de estar autenticado.'
-        },
-        { status: 400 }
-      );
-    }
-
-    // Validar datos
-    const validatedData = CrearInvitacionSchema.parse(body);
-    const { nombre, email, telefono, especialidad } = validatedData;
-    console.log('[INVITACIONES_CREAR] Datos validados:', { nombre, email, telefono, especialidad });
-
-    const supabase = createServiceSupabaseClient();
+    const { supabase, orgId: organizacionId } = await requireOrgResponsable(request.headers.get('x-organizacion-id'));
+    const { nombre, email, telefono, especialidad } = CrearInvitacionSchema.parse(await request.json());
 
     // Verificar si ya existe un socio con ese email o teléfono en esta organización
     // IMPORTANTE: Verificar ambos campos por separado para evitar duplicados
@@ -44,7 +20,7 @@ export async function POST(request: NextRequest) {
       .from('socios')
       .select('id, estado, email, telefono, nombre')
       .eq('org_id', organizacionId)
-      .or(`email.eq.${email},telefono.eq.${telefono}`);
+      .or(`email.eq."${email}",telefono.eq."${telefono}"`);
 
     if (checkError) {
       console.error('[ERROR_CHECK_DUPLICADOS]', checkError);
@@ -54,13 +30,6 @@ export async function POST(request: NextRequest) {
     const socioActivo = sociosExistentes?.find(s => s.estado !== 'inactivo');
     
     if (socioActivo) {
-      console.log('[INVITACIONES_CREAR] Socio existente encontrado:', {
-        id: socioActivo.id,
-        nombre: socioActivo.nombre,
-        email: socioActivo.email,
-        telefono: socioActivo.telefono,
-        estado: socioActivo.estado,
-      });
       
       return NextResponse.json(
         { 
@@ -85,7 +54,6 @@ export async function POST(request: NextRequest) {
       estado: 'pendiente',
     };
 
-    console.log('[INVITACIONES_CREAR] Intentando insertar socio con datos:', datosInsert);
     
     const { data: socio, error: socioError } = await supabase
       .from('socios')
@@ -100,7 +68,6 @@ export async function POST(request: NextRequest) {
         details: socioError.details,
         hint: socioError.hint,
         code: socioError.code,
-        datosInsert,
       });
       
       // Si el error es por columna faltante, intentar sin especialidad
@@ -204,7 +171,6 @@ export async function POST(request: NextRequest) {
                         : 'https://app.grows.com.ar');
     const redirectUrl = `${appBaseUrl}/auth/invite-accept?socio_id=${socio.id}`;
 
-    console.log('[INVITACIONES_CREAR] Enviando Magic Link por email a:', email, 'Redirect:', redirectUrl);
     
     try {
       // signInWithOtp() envía el email automáticamente con el Magic Link
@@ -235,8 +201,7 @@ export async function POST(request: NextRequest) {
         );
       }
       
-      console.log('[INVITACIONES_CREAR] Magic Link enviado por email exitosamente');
-      
+        
       // Generar link de WhatsApp con el redirectUrl
       // NOTA: El usuario recibirá el Magic Link por email, pero también podemos enviar el link por WhatsApp
       const mensajeWhatsApp = encodeURIComponent(
@@ -270,6 +235,8 @@ export async function POST(request: NextRequest) {
       );
     }
   } catch (error: any) {
+    const sinAcceso = respuestaSinAcceso(error);
+    if (sinAcceso) return sinAcceso;
     console.error('[ERROR_CREAR_INVITACION]', error);
 
     if (error instanceof z.ZodError) {

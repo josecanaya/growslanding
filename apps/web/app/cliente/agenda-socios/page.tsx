@@ -1,5 +1,6 @@
 'use client';
 
+import InviteContractors from '@/components/grows/InviteContractors';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -413,7 +414,7 @@ export default function AgendaSociosPage() {
               <ArrowLeft className="h-5 w-5" />
             </Link>
             <h1 className="font-[family-name:var(--font-manrope,Manrope,sans-serif)] text-2xl font-bold tracking-tight text-[#002b49] md:text-3xl">
-              Agenda de socios
+              Mis contratistas
             </h1>
           </div>
           <button
@@ -429,8 +430,10 @@ export default function AgendaSociosPage() {
 
       <main className="mx-auto max-w-7xl px-4 pt-6 md:px-6">
         <p className="mb-8 max-w-2xl text-lg leading-relaxed text-[#42474d]">
-          Guardá socios como contactos de obra para poder asignarles tareas.
+          Los que sumes acá te aparecen al pedir precio.
         </p>
+
+        <InviteContractors />
 
         <section className="mb-10 flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
           <div className="relative max-w-2xl flex-1">
@@ -584,14 +587,6 @@ export default function AgendaSociosPage() {
                       </span>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    disabled
-                    title="Próximamente"
-                    className="w-full cursor-not-allowed rounded-lg bg-[#e4e9ed] py-3 text-center text-sm font-bold text-[#73777e]"
-                  >
-                    Asignar tarea
-                  </button>
                 </div>
               </article>
             ))}

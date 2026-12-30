@@ -54,6 +54,7 @@ export async function GET(request: NextRequest) {
         `
         id,
         monto,
+        moneda,
         estado,
         created_at,
         updated_at,
@@ -173,6 +174,7 @@ export async function GET(request: NextRequest) {
       return {
         id: p.id,
         monto: p.monto,
+        moneda: p.moneda || 'ARS',
         estado: p.estado,
         createdAt: p.created_at,
         tareaId: p.tarea_id,

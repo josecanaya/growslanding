@@ -10,8 +10,10 @@ import { ClientePliegoPaqueteCard } from '@/components/cliente/presupuestos/Clie
 import { SolicitudesCambioPresupuestoPanel } from '@/components/cliente/presupuestos/SolicitudesCambioPresupuestoPanel';
 import { useCurrentUser } from '@/lib/hooks/useCurrentUser';
 import { cn } from '@/lib/utils';
+import { formatMoneda } from '@/lib/utils/format';
 import {
   groupPliegosEnObra,
+  puedeAdjudicarPresupuesto,
   puedeResponderPresupuesto,
   type OfertaPresupuestoBucket,
   type PresupuestoRowMin,
@@ -59,14 +61,13 @@ function resumenObra(rows: Row[]) {
   };
 }
 
-const ars = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
-
 function ClientePresupuestoContent() {
   const user = useCurrentUser();
   const obraScope = useSearchParams().get('obra');
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  const [avisos, setAvisos] = useState<string[]>([]);
   const [busyOfertaKey, setBusyOfertaKey] = useState<string | null>(null);
   const [obraSeleccionadaKey, setObraSeleccionadaKey] = useState<string | null>(null);
 
@@ -128,14 +129,15 @@ function ClientePresupuestoContent() {
 
   const aprobarOferta = async (oferta: OfertaPresupuestoBucket, obraId: string | null) => {
     if (busyOfertaKey) return;
-    const pendientes = oferta.rows.filter((p) => puedeResponderPresupuesto(p.estado));
+    const pendientes = oferta.rows.filter(puedeAdjudicarPresupuesto);
     if (pendientes.length === 0) return;
     const total = pendientes.reduce((s, p) => s + (p.monto > 0 ? p.monto : 0), 0);
-    const msg = `¿Adjudicás la oferta de «${oferta.cuadrilla}»?\n\nSe aprobarán ${pendientes.length} partida(s) del paquete${total > 0 ? ` por ${ars.format(total)}` : ''}. Las demás ofertas del mismo pliego quedarán descartadas en cada tarea.`;
+    const msg = `¿Adjudicás la oferta de «${oferta.cuadrilla}»?\n\nSe aprobarán ${pendientes.length} partida(s) del paquete${total > 0 ? ` por ${formatMoneda(total, pendientes[0]?.moneda)}` : ''}. Las demás ofertas del mismo pliego quedarán descartadas en cada tarea. El precio y el plazo pasan al plan.`;
     if (!window.confirm(msg)) return;
 
     setBusyOfertaKey(oferta.key);
     setErr(null);
+    setAvisos([]);
     try {
       const res = await fetch('/api/cliente/presupuestos/aprobar-paquete', {
         method: 'POST',
@@ -147,6 +149,11 @@ function ClientePresupuestoContent() {
         setErr(json.error || 'No se pudo adjudicar la oferta');
         return;
       }
+      setAvisos([
+        json.plan === 'actualizado' ? 'Oferta adjudicada. El plan ya tiene el precio y el plazo nuevos.' : 'Oferta adjudicada.',
+        ...(Array.isArray(json.avisos) ? json.avisos : []),
+        ...(json.omitidos?.length ? [`${json.omitidos.length} partida(s) no se adjudicaron: ${json.omitidos[0].error}`] : []),
+      ]);
       await load();
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('grows:presupuesto-respondido'));
@@ -323,6 +330,9 @@ function ClientePresupuestoContent() {
       <SolicitudesCambioPresupuestoPanel onResponded={() => void load()} />
       {err ? (
         <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{err}</p>
+      ) : null}
+      {avisos.length ? (
+        <div role="status" className="space-y-1 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">{avisos.map((aviso) => <p key={aviso}>{aviso}</p>)}</div>
       ) : null}
       {loading ? (
         <p className="text-sm text-slate-600">Cargando…</p>

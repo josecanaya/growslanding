@@ -1,28 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { resolveSocioSession } from '@/lib/socio/resolve-socio-session';
-import { createServiceSupabaseClient } from '@/lib/supabase-server';
+import { ObraAccessError, requireTareaAccess, respuestaSinAcceso } from '@/lib/obra-access';
 
 export const runtime = 'nodejs';
 
 /** POST /api/socio/notificaciones/tarea-completada */
 export async function POST(request: NextRequest) {
   try {
-    const session = await resolveSocioSession();
-    if (!session) {
-      return NextResponse.json({ ok: false, error: 'No autenticado' }, { status: 401 });
-    }
-
     const body = await request.json().catch(() => ({}));
-    const orgId = typeof body?.org_id === 'string' ? body.org_id.trim() : '';
-    const obraId = typeof body?.obra_id === 'string' ? body.obra_id.trim() : null;
-    const tareaId = typeof body?.tarea_id === 'string' ? body.tarea_id.trim() : null;
-
-    if (!orgId) {
-      return NextResponse.json({ ok: false, error: 'org_id es requerido' }, { status: 400 });
-    }
-
-    const supabaseAny = createServiceSupabaseClient() as any;
+    // La organización y la obra salen de la tarea, no de lo que mande el navegador.
+    const { user, supabase, tarea, socioId } = await requireTareaAccess(
+      typeof body?.tarea_id === 'string' ? body.tarea_id.trim() : '',
+    );
+    if (!socioId) throw new ObraAccessError(403, 'Solo el contratista asignado puede avisar.');
+    const orgId = tarea.org_id;
+    const supabaseAny = supabase as any;
     const { data: orgData } = await supabaseAny
       .from('organizations')
       .select('user_id')
@@ -37,11 +29,11 @@ export async function POST(request: NextRequest) {
       titulo: 'Tarea completada',
       mensaje: 'Todas las subtareas de la tarea han sido completadas',
       tipo: 'avance',
-      remitente_id: session.user.id,
+      remitente_id: user.id,
       destinatario_id: orgData.user_id,
       org_id: orgId,
-      obra_id: obraId,
-      tarea_id: tareaId,
+      obra_id: tarea.obra_id,
+      tarea_id: tarea.id,
       leida: false,
       created_at: new Date().toISOString(),
     });
@@ -53,6 +45,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ ok: true });
   } catch (e) {
+    const sinAcceso = respuestaSinAcceso(e);
+    if (sinAcceso) return sinAcceso;
     console.error('[POST /api/socio/notificaciones/tarea-completada]', e);
     return NextResponse.json(
       { ok: false, error: e instanceof Error ? e.message : 'Error interno' },

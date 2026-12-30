@@ -7,7 +7,6 @@ import { MovimientosList } from '@/components/socio/billetera/MovimientosList';
 import { MetodosRetiroSection } from '@/components/socio/billetera/MetodosRetiroSection';
 import { Loader2, TrendingUp, History, ArrowDownToLine } from 'lucide-react';
 import { useToast } from '@/components/ui/use-toast';
-import { USE_MOCK_DATA } from '@/lib/mocks/socioMockData';
 import { STITCH_INNER, StitchH2Page } from '@/components/socio/stitch/socioStitchUi';
 export default function BilleteraPage() {
   const router = useRouter();
@@ -15,21 +14,9 @@ export default function BilleteraPage() {
   const { saldo, movimientos, loading, error } = useWallet();
 
   const handleRetirarGanancias = () => {
-    if (USE_MOCK_DATA) {
-      toast({
-        title: 'Retiro (demo)',
-        description: 'En modo demo no se realizan retiros reales. El saldo mostrado es simulado.',
-      });
-      return;
-    }
-    const el = document.getElementById('metodos-retiro-section');
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
     toast({
-      title: 'Configurá un método de retiro',
-      description:
-        'Cargá tu CVU/CBU/Alias en "Métodos de retiro". La transferencia se procesará en breve.',
+      title: 'Es un ensayo',
+      description: 'Este saldo es de prueba. Hoy Grows no mueve dinero ni hace transferencias.',
     });
   };
 
@@ -81,6 +68,7 @@ export default function BilleteraPage() {
               Retirar fondos
             </button>
           )}
+          <p className="text-sm text-stitch-on-surface/70">Ensayo: el saldo es de prueba y no se puede retirar. No se mueve dinero.</p>
 
           <div className="grid grid-cols-2 gap-4">
             <button

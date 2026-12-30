@@ -22,7 +22,7 @@ export function PerfilPublicoPreview({ perfil }: PerfilPublicoPreviewProps) {
   return (
     <div className="rounded-2xl border border-[#c3c6d5]/30 bg-gradient-to-br from-white to-blue-50/40 p-5 shadow-sm">
       <p className="mb-3 text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#43617c]">
-        Vista previa pública
+        Tu presentación
       </p>
       <div className="flex items-start gap-4">
         <div className="relative shrink-0">

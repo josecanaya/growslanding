@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs';
 import { createServiceSupabaseClient } from '@/lib/supabase-server';
-import { aprobarPresupuestoCliente } from '@/lib/services/cliente-aprobar-presupuesto.service';
+import { adjudicarPresupuestos } from '@/lib/services/cliente-aprobar-presupuesto.service';
 import type { Database } from '@/lib/types/supabase.gen';
 
 export const dynamic = 'force-dynamic';
@@ -32,16 +32,12 @@ export async function POST(
     }
 
     const supabase = createServiceSupabaseClient();
-    const result = await aprobarPresupuestoCliente(supabase as any, user, presupuestoId);
-
-    if (!result.ok) {
-      return NextResponse.json(
-        { success: false, error: result.error },
-        { status: result.httpStatus ?? 400 },
-      );
+    const { omitidos, avisos, plan } = await adjudicarPresupuestos(supabase as any, user, [presupuestoId]);
+    if (omitidos[0]) {
+      return NextResponse.json({ success: false, error: omitidos[0].error }, { status: omitidos[0].httpStatus });
     }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, avisos, plan });
   } catch (e) {
     console.error('[POST /api/cliente/presupuestos/[id]/aprobar]', e);
     return NextResponse.json(

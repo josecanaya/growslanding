@@ -7,6 +7,7 @@ import {
   normalizeEstadoBloqueParaOperacion,
 } from '@/lib/domain/estados-core';
 import { SubtareasRepository } from './infrastructure/subtareas.repository';
+import { avisarSocio } from '@/lib/services/aviso-socio';
 import { TareaComandosService } from './tarea-comandos.service';
 
 type SubtareaValidarRow = {
@@ -19,6 +20,9 @@ type SubtareaValidarRow = {
   evidencia_url?: string | null;
   validado_en_obra_at?: string | null;
   tareas?: {
+    title?: string | null;
+    obra_id?: string | null;
+    canvas_node_id?: string | null;
     org_id?: string | null;
     responsable_socio_id?: string | null;
   } | null;
@@ -34,6 +38,9 @@ const SUBTAREA_VALIDAR_SELECT = `
   evidencia_url,
   validado_en_obra_at,
   tareas:tareas (
+    title,
+    obra_id,
+    canvas_node_id,
     org_id,
     responsable_socio_id
   )
@@ -44,7 +51,15 @@ export type SubtareaValidarResult = {
   validadoEnObra?: boolean;
   reconciliacion?: Awaited<ReturnType<typeof ClienteWalletService.reconciliarSubtareaValidada>>;
   walletWarning?: string | null;
+  avance?: number | null;
 };
+
+/** Avance real: bloques certificados sobre el total. */
+export function avanceCertificado(estados: (string | null | undefined)[]): number {
+  if (!estados.length) return 0;
+  const listos = estados.filter((estado) => normalizeEstadoBloqueParaOperacion(estado) === ESTADO_BLOQUE_FINAL).length;
+  return Math.round((listos / estados.length) * 100);
+}
 
 function cumpleRequisitoEvidencia(subtarea: SubtareaValidarRow): boolean {
   if (subtarea.evidencia_obligatoria === false) return true;
@@ -64,6 +79,8 @@ export class SubtareaValidarService {
     const { subtareaId, actorUserId } = params;
     const accion = params.accion ?? 'validar';
     const ahora = new Date().toISOString();
+    const motivo = params.motivo?.trim() ?? '';
+    if (accion === 'rechazar' && !motivo) throw new Error('Contá qué hay que rehacer.');
 
     const raw = await SubtareasRepository.findById(subtareaId, SUBTAREA_VALIDAR_SELECT);
     if (!raw) {
@@ -112,7 +129,18 @@ export class SubtareaValidarService {
     }
 
     if (accion === 'rechazar') {
+      const db = createServiceSupabaseClient() as any;
+      // El motivo se guarda antes de cambiar el estado: si falla, el bloque no queda rechazado sin explicación.
+      const { error: motivoError } = await db.from('tareas_eventos').insert({
+        tarea_id: subtarea.tarea_id, actor_id: actorUserId, actor_tipo: 'CLIENTE', estado_anterior: ESTADO_BLOQUE_PARA_VALIDAR,
+        estado_nuevo: 'rechazado', metadata: { tipo: 'rehacer_bloque', subtarea_id: subtareaId, motivo },
+      });
+      if (motivoError) throw new Error('No se pudo guardar el motivo. Probá de nuevo.');
       await SubtareasRepository.update(subtareaId, { estado: 'rechazado' });
+      await avisarSocio(db, {
+        orgId: subtarea.tareas.org_id, obraId: subtarea.tareas.obra_id ?? null, tareaId: subtarea.tarea_id, remitenteId: actorUserId, socioId,
+        tipo: 'bloque_rechazado', titulo: 'Hay que rehacer un trabajo', mensaje: `«${subtarea.tareas.title ?? 'Tarea'}»: ${motivo}`,
+      });
       return { tareaValidada: false };
     }
 
@@ -147,14 +175,25 @@ export class SubtareaValidarService {
     }
 
     const supabaseAny = createServiceSupabaseClient() as any;
-    const { data: restantes } = await supabaseAny
+    const { data: bloques, error: bloquesError } = await supabaseAny
       .from('tareas_subtareas')
-      .select('id')
-      .eq('tarea_id', subtarea.tarea_id)
-      .neq('estado', ESTADO_BLOQUE_FINAL)
-      .limit(1);
+      .select('estado')
+      .eq('tarea_id', subtarea.tarea_id);
+    if (bloquesError) throw new Error('El bloque quedó certificado, pero no pudimos calcular el avance.');
 
-    const tareaValidada = !restantes || restantes.length === 0;
+    const avance = avanceCertificado((bloques ?? []).map((bloque: { estado: string | null }) => bloque.estado));
+    const tareaValidada = avance === 100;
+    const guardados = await Promise.all([
+      supabaseAny.from('tareas').update({ avance, updated_at: ahora }).eq('id', subtarea.tarea_id),
+      ...(subtarea.tareas.canvas_node_id && subtarea.tareas.obra_id
+        ? [supabaseAny.from('canvas_nodes').update({ progress: avance, updated_at: ahora }).eq('id', subtarea.tareas.canvas_node_id).eq('obra_id', subtarea.tareas.obra_id)]
+        : []),
+    ]);
+    for (const guardado of guardados) if (guardado.error) console.error('[SubtareaValidarService] avance:', guardado.error);
+    await avisarSocio(supabaseAny, {
+      orgId: subtarea.tareas.org_id, obraId: subtarea.tareas.obra_id ?? null, tareaId: subtarea.tarea_id, remitenteId: actorUserId, socioId,
+      tipo: 'bloque_certificado', titulo: 'Certificaron tu trabajo', mensaje: `«${subtarea.tareas.title ?? 'Tarea'}» tiene ${avance}% certificado.`,
+    });
 
     if (tareaValidada) {
       try {
@@ -167,7 +206,7 @@ export class SubtareaValidarService {
       }
     }
 
-    return { tareaValidada, reconciliacion, walletWarning };
+    return { tareaValidada, reconciliacion, walletWarning, avance };
   }
 
   private static async reconciliarWalletSeguro(params: {

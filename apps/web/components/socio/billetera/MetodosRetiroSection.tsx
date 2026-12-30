@@ -304,7 +304,7 @@ export function MetodosRetiroSection() {
             Todavía no cargaste métodos de retiro
           </p>
           <p className="text-xs text-stitch-on-surface/60">
-            Agregá CVU/CBU/alias para que podamos transferirte tus ganancias.
+            Podés dejar tu alias cargado. Hoy es un ensayo: no se hacen transferencias.
           </p>
           <button
             type="button"

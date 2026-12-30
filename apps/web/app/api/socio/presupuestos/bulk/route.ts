@@ -236,6 +236,9 @@ export async function POST(request: NextRequest) {
           if (presupuesto.monto !== null && presupuesto.monto !== undefined) {
             patch.monto = presupuesto.monto;
           }
+          if (presupuesto.dias_reales != null) {
+            patch.dias_reales = Math.ceil(presupuesto.dias_reales);
+          }
           if (notasMerged !== undefined) {
             patch.notas = notasMerged;
           }

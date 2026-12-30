@@ -103,6 +103,11 @@ export async function postularSocioABolsaPliego(
     origen: 'bolsa',
   });
 
+  // El precio se pide en la moneda del plan.
+  const { data: monedas } = await supabaseAny.from('canvas_nodes').select('id, capital_currency').eq('obra_id', obraId).eq('type', 'tarea').not('capital_currency', 'is', null).limit(1000);
+  const monedaPorNodo = new Map<string, string>((monedas ?? []).map((row: any) => [row.id, row.capital_currency]));
+  const monedaPlan = monedas?.[0]?.capital_currency ?? 'ARS';
+
   let solicitudesCreadas = 0;
   let solicitudesYaExistentes = 0;
 
@@ -114,6 +119,7 @@ export async function postularSocioABolsaPliego(
       socioId,
       diasPresupuesto: tareaMeta.dias_presupuesto,
       notasPayload,
+      moneda: monedaPorNodo.get(nodeId) ?? monedaPlan,
     });
     if (!result.ok) {
       return { ok: false, status: 500, error: result.error };

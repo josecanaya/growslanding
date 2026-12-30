@@ -1,7 +1,7 @@
-import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
 
 import { resolveSocioSession } from '@/lib/socio/resolve-socio-session';
+import { requireObraParticipante, respuestaSinAcceso } from '@/lib/obra-access';
 import { JornadaSocioService } from '@/lib/socio/jornada-socio.service';
 
 export const dynamic = 'force-dynamic';
@@ -41,6 +41,7 @@ export async function POST(request: NextRequest) {
     if (!obraId) {
       return NextResponse.json({ ok: false, error: 'obra_id es requerido' }, { status: 400 });
     }
+    await requireObraParticipante(obraId);
 
     const jornada = await JornadaSocioService.iniciar({
       socioId: session.socioId,
@@ -49,6 +50,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ ok: true, jornada });
   } catch (e) {
+    const sinAcceso = respuestaSinAcceso(e);
+    if (sinAcceso) return sinAcceso;
     console.error('[POST /api/socio/jornada]', e);
     return NextResponse.json(
       { ok: false, error: e instanceof Error ? e.message : 'Error interno' },

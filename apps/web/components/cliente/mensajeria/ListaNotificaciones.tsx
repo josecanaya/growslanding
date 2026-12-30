@@ -1,6 +1,8 @@
 'use client';
 
 import { CheckCircle, Info, AlertTriangle, AlertCircle } from 'lucide-react';
+import Link from 'next/link';
+import type { Route } from 'next';
 import clsx from 'clsx';
 import { BaseCard, Badge, Button, EmptyState } from '@/components/ui/grows';
 import { useEffect, useRef } from 'react';
@@ -13,6 +15,7 @@ export type NotificacionItem = {
   fecha: string;
   leida?: boolean;
   destinatario?: string;
+  href?: string;
 };
 
 interface ListaNotificacionesProps {
@@ -174,6 +177,8 @@ export function ListaNotificaciones({ items, onMarkAsRead }: ListaNotificaciones
                 )}>
                   {item.mensaje}
                 </p>
+
+                {item.href ? <Link href={item.href as Route} className="mt-2 inline-flex min-h-9 items-center text-sm font-semibold text-growsBlue hover:underline">Abrir</Link> : null}
 
                 {/* Footer con acciones */}
                 {onMarkAsRead && !item.leida && (

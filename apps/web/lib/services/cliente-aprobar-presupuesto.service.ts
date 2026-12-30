@@ -1,13 +1,15 @@
+import { motivoNoAdjudicable, plazoOfertado, volcarAdjudicacionesAlPlan, type Adjudicacion, type ResultadoPlan } from '@/lib/obras/adjudicacion';
+import { avisarSocio } from '@/lib/services/aviso-socio';
 import { sincronizarTareaTrasPresupuestoAprobado } from '@/lib/services/sync-tarea-presupuesto-aprobado.service';
 
 export type AprobarPresupuestoResult =
-  | { ok: true }
+  | { ok: true; orgId: string; obraId: string; adjudicacion: Adjudicacion | null }
   | { ok: false; error: string; httpStatus?: number };
 
 /**
  * Aprueba un presupuesto (tareas_presupuestos) como titular de la org de la tarea.
  */
-export async function aprobarPresupuestoCliente(
+async function aprobarPresupuesto(
   supabaseAny: any,
   user: { id: string; email?: string | null },
   presupuestoId: string,
@@ -20,11 +22,16 @@ export async function aprobarPresupuestoCliente(
         tarea_id,
         socio_id,
         estado,
+        monto,
+        moneda,
+        notas,
+        dias_reales,
         tareas!inner (
           id,
           title,
           org_id,
-          obra_id
+          obra_id,
+          canvas_node_id
         )
       `,
     )
@@ -44,6 +51,7 @@ export async function aprobarPresupuestoCliente(
     title: string | null;
     org_id: string;
     obra_id: string | null;
+    canvas_node_id: string | null;
   };
   const orgId = tarea.org_id;
   const obraId = tarea.obra_id;
@@ -62,14 +70,8 @@ export async function aprobarPresupuestoCliente(
     };
   }
 
-  const estado = String(presupRow.estado ?? '').toUpperCase();
-  if (!['ENVIADO', 'PENDIENTE'].includes(estado)) {
-    return {
-      ok: false,
-      error: 'Este presupuesto no está pendiente de respuesta',
-      httpStatus: 400,
-    };
-  }
+  const motivo = motivoNoAdjudicable(presupRow);
+  if (motivo) return { ok: false, error: motivo, httpStatus: 409 };
 
   const socioId = presupRow.socio_id as string | null;
   if (!socioId || !presupRow.tarea_id || !obraId) {
@@ -103,16 +105,23 @@ export async function aprobarPresupuestoCliente(
     return { ok: false, error: 'Socio no encontrado para este presupuesto', httpStatus: 404 };
   }
 
-  const { error: updatePresupuestoError } = await supabaseAny
+  // Solo pasa si nadie la respondió ni la cambió mientras tanto.
+  const { data: actualizados, error: updatePresupuestoError } = await supabaseAny
     .from('tareas_presupuestos')
     .update({
       estado: 'APROBADO',
       updated_at: new Date().toISOString(),
     })
-    .eq('id', presupuestoId);
+    .eq('id', presupuestoId)
+    .eq('estado', presupRow.estado)
+    .eq('monto', presupRow.monto)
+    .select('id');
 
   if (updatePresupuestoError) {
     return { ok: false, error: updatePresupuestoError.message, httpStatus: 500 };
+  }
+  if (!actualizados?.length) {
+    return { ok: false, error: 'La oferta cambió recién. Recargá antes de adjudicar.', httpStatus: 409 };
   }
 
   const syncTarea = await sincronizarTareaTrasPresupuestoAprobado(supabaseAny, {
@@ -152,43 +161,44 @@ export async function aprobarPresupuestoCliente(
     console.warn('[aprobarPresupuestoCliente] evento:', eventoError);
   }
 
-  const notifFull = {
-    org_id: orgId,
-    obra_id: obraId,
-    tarea_id: tarea.id,
-    remitente_id: user.id,
-    destinatario_id: socioId,
-    socio_id: socioId,
-    tipo: 'presupuesto_aprobado',
-    titulo: 'Presupuesto aprobado',
+  await avisarSocio(supabaseAny, {
+    orgId, obraId, tareaId: tarea.id, remitenteId: user.id, socioId, tipo: 'presupuesto_aprobado', titulo: 'Presupuesto aprobado',
     mensaje: `Tu presupuesto para la tarea «${tarea.title ?? 'Tarea'}» fue aprobado y la tarea te quedó asignada.`,
-    leida: false,
-    created_at: new Date().toISOString(),
-  };
-  let notifError = (await supabaseAny.from('notificaciones').insert(notifFull)).error;
-  if (
-    notifError &&
-    (notifError.code === '42703' ||
-      String(notifError.message).includes('destinatario_id') ||
-      String(notifError.message).includes('remitente_id'))
-  ) {
-    notifError = (
-      await supabaseAny.from('notificaciones').insert({
-        org_id: orgId,
-        obra_id: obraId,
-        tarea_id: tarea.id,
-        socio_id: socioId,
-        tipo: 'presupuesto_aprobado',
-        titulo: 'Presupuesto aprobado',
-        mensaje: `Tu presupuesto para la tarea «${tarea.title ?? 'Tarea'}» fue aprobado y la tarea te quedó asignada.`,
-        leida: false,
-        created_at: new Date().toISOString(),
-      })
-    ).error;
-  }
-  if (notifError) {
-    console.error('[aprobarPresupuestoCliente] notificación:', notifError);
-  }
+  });
 
-  return { ok: true };
+  return {
+    ok: true, orgId, obraId,
+    adjudicacion: tarea.canvas_node_id ? {
+      nodeId: tarea.canvas_node_id, presupuestoId, socioId, monto: Number(presupRow.monto), moneda: presupRow.moneda ?? null,
+      dias: plazoOfertado(presupRow.notas, presupRow.dias_reales), titulo: tarea.title,
+    } : null,
+  };
+}
+
+export type ResultadoAdjudicacion = {
+  aprobados: string[];
+  omitidos: { id: string; error: string; httpStatus: number }[];
+  avisos: string[];
+  plan: ResultadoPlan['estado'];
+};
+
+/** Única entrada para adjudicar: aprueba las ofertas y lleva precio y plazo al plan. */
+export async function adjudicarPresupuestos(db: any, user: { id: string; email?: string | null }, ids: string[]): Promise<ResultadoAdjudicacion> {
+  const resultado: ResultadoAdjudicacion = { aprobados: [], omitidos: [], avisos: [], plan: 'sin_cambios' };
+  const obras = new Map<string, { orgId: string; ofertas: Adjudicacion[] }>();
+  for (const id of new Set(ids)) {
+    const result = await aprobarPresupuesto(db, user, id);
+    if (!result.ok) { resultado.omitidos.push({ id, error: result.error, httpStatus: result.httpStatus ?? 400 }); continue; }
+    resultado.aprobados.push(id);
+    if (!result.adjudicacion) continue;
+    const obra = obras.get(result.obraId) ?? { orgId: result.orgId, ofertas: [] };
+    obra.ofertas.push(result.adjudicacion);
+    obras.set(result.obraId, obra);
+  }
+  for (const [obraId, { orgId, ofertas }] of obras) {
+    const plan = await volcarAdjudicacionesAlPlan(db, obraId, orgId, ofertas);
+    resultado.avisos.push(...plan.avisos);
+    if (resultado.plan !== 'error') resultado.plan = plan.estado;
+  }
+  return resultado;
 }

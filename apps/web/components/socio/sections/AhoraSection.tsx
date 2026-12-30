@@ -2415,9 +2415,7 @@ export function AhoraSection() {
           <button
             type="button"
             onClick={() => {
-              const obraId = subtareaActual?.tareas?.obra_id || tareaActual?.obra_id;
-              if (obraId) router.push(`/socio/planos/${obraId}` as any);
-              else setShowPlanos(true);
+              setShowPlanos(true);
             }}
             disabled={!(subtareaActual?.estado === 'en_progreso' || (tareaActual && isTareaEnProgreso))}
             className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-2xl border border-[#163274]/12 bg-white px-3 py-2.5 text-xs font-bold text-[#163274] shadow-sm disabled:opacity-40"
@@ -2591,11 +2589,11 @@ export function AhoraSection() {
       )}
 
       {/* Modal Planos */}
-      {showPlanos && tareaActual?.obra_id && (
+      {showPlanos && (subtareaActual?.tareas?.obra_id || tareaActual?.obra_id) && (
         <ModalVerPlanos
           open={showPlanos}
           onClose={() => setShowPlanos(false)}
-          obraId={tareaActual.obra_id}
+          obraId={(subtareaActual?.tareas?.obra_id || tareaActual?.obra_id) as string}
         />
       )}
 

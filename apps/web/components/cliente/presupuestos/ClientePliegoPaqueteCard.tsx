@@ -5,16 +5,16 @@ import { ChevronDown, ChevronRight, Users } from 'lucide-react';
 import { StatusBadge } from '@/components/cliente/StatusBadge';
 import { Button } from '@/components/ui/grows';
 import { cn } from '@/lib/utils';
+import { formatMoneda } from '@/lib/utils/format';
 import {
   MAX_OFERTORES_POR_PLIEGO,
   type OfertaPresupuestoBucket,
   type PliegoEstadoVisual,
   estadoVisualOferta,
   estadoVisualPliego,
+  puedeAdjudicarPresupuesto,
   puedeResponderPresupuesto,
 } from '@/lib/cliente/pliegoPresupuesto';
-
-const ars = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
 
 const shellClass: Record<PliegoEstadoVisual, string> = {
   aprobado: 'border-emerald-300 bg-emerald-50/90',
@@ -27,7 +27,8 @@ function mapEstado(estado: string | null | undefined): string {
   if (!estado) return '—';
   const u = estado.toUpperCase();
   if (u === 'BORRADOR' || u === 'DRAFT') return 'Borrador interno';
-  if (u === 'ENVIADO' || u === 'PENDIENTE') return 'Pendiente de respuesta';
+  if (u === 'ENVIADO') return 'Pendiente de respuesta';
+  if (u === 'PENDIENTE') return 'Sin cotizar';
   if (u === 'APROBADO' || u === 'ACEPTADO') return 'Aprobado';
   if (u === 'RECHAZADO') return 'Rechazado';
   return estado;
@@ -141,7 +142,8 @@ export function ClientePliegoPaqueteCard({
             ofertas.map((oferta, index) => {
               const visual = estadoVisualOferta(oferta.rows);
               const pendientes = oferta.rows.filter((r) => puedeResponderPresupuesto(r.estado));
-              const puedeAdjudicar = pendientes.length > 0 && Boolean(oferta.socioId);
+              const puedeResponder = pendientes.length > 0 && Boolean(oferta.socioId);
+              const puedeAdjudicar = Boolean(oferta.socioId) && oferta.rows.some(puedeAdjudicarPresupuesto);
               const busy = busyOfertaKey === oferta.key;
               const total = totalMonto(oferta.rows);
               const detalleOpen = detalleOfertaKey === oferta.key;
@@ -169,7 +171,7 @@ export function ClientePliegoPaqueteCard({
                         {total > 0 ? (
                           <>
                             {' '}
-                            · Total: <span className="font-bold">{ars.format(total)}</span>
+                            · Total: <span className="font-bold">{formatMoneda(total, oferta.rows[0]?.moneda)}</span>
                           </>
                         ) : null}
                       </p>
@@ -184,16 +186,16 @@ export function ClientePliegoPaqueteCard({
                       />
                     </div>
                     <div className="flex shrink-0 flex-col gap-2 sm:items-end">
-                      {puedeAdjudicar ? (
+                      {puedeResponder ? (
                         <>
-                          <Button
+                          {puedeAdjudicar ? <Button
                             type="button"
                             size="sm"
                             disabled={busy}
                             onClick={() => onAprobarOferta(oferta)}
                           >
                             {busy ? 'Procesando…' : 'Adjudicar esta oferta'}
-                          </Button>
+                          </Button> : <span className="text-xs text-slate-600">Todavía no cotizó</span>}
                           <Button
                             type="button"
                             size="sm"
@@ -232,7 +234,7 @@ export function ClientePliegoPaqueteCard({
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-sm font-medium text-slate-900">{l.tareaTitulo}</span>
                               <span className="text-sm font-bold tabular-nums text-slate-800">
-                                {l.monto > 0 ? ars.format(l.monto) : '—'}
+                                {l.monto > 0 ? formatMoneda(l.monto, l.moneda) : '—'}
                               </span>
                             </div>
                           </li>

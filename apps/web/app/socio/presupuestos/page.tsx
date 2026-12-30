@@ -1004,6 +1004,7 @@ function PresupuestosContent() {
           <ResumenAcumulado
             totalDias={totales.totalDias}
             totalMonto={totales.totalMonto}
+            moneda={presupuestosFiltrados[0]?.moneda}
             cantidadTareas={presupuestosFiltrados.length}
             partidasCompletas={progresoPaqueteEtapa.completas}
             partidasTotal={progresoPaqueteEtapa.total}

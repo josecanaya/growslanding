@@ -4,6 +4,7 @@ export const MAX_OFERTORES_POR_PLIEGO = 6;
 export type PresupuestoRowMin = {
   id: string;
   monto: number;
+  moneda?: string | null;
   estado: string | null;
   tareaId: string;
   socioId: string | null;
@@ -37,6 +38,11 @@ function normEstado(e: string | null | undefined): string {
 export function puedeResponderPresupuesto(estado: string | null | undefined): boolean {
   const u = normEstado(estado);
   return u === 'ENVIADO' || u === 'PENDIENTE';
+}
+
+/** Solo se adjudica una oferta enviada y con precio. */
+export function puedeAdjudicarPresupuesto(row: { estado: string | null | undefined; monto: number }): boolean {
+  return normEstado(row.estado) === 'ENVIADO' && Number(row.monto) > 0;
 }
 
 export function estadoVisualOferta(rows: { estado: string | null }[]): PliegoEstadoVisual {

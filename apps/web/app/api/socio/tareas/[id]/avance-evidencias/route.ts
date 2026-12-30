@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { resolveSocioSession } from '@/lib/socio/resolve-socio-session';
+import { requireTareaAccess, respuestaSinAcceso } from '@/lib/obra-access';
 import { TareaAvanceService } from '@/lib/socio/tarea-avance.service';
 
 export const dynamic = 'force-dynamic';
@@ -12,16 +12,14 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const session = await resolveSocioSession();
-    if (!session) {
-      return NextResponse.json({ ok: false, error: 'No autenticado' }, { status: 401 });
-    }
-
     const { id } = await params;
+    await requireTareaAccess(id);
     const data = await TareaAvanceService.obtenerAvanceYEvidencias(id);
 
     return NextResponse.json({ ok: true, ...data });
   } catch (e) {
+    const sinAcceso = respuestaSinAcceso(e);
+    if (sinAcceso) return sinAcceso;
     console.error('[GET /api/socio/tareas/[id]/avance-evidencias]', e);
     return NextResponse.json(
       { ok: false, error: e instanceof Error ? e.message : 'Error interno' },

@@ -12,8 +12,10 @@ import {
   BookUser,
   Wallet,
   Bell,
+  MessageSquare,
   UserCircle,
   Settings,
+  Table2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useCurrentUser } from '@/lib/hooks/useCurrentUser';
@@ -35,10 +37,12 @@ export function isClienteNavItemActive(pathname: string, href: string): boolean 
 export const CLIENTE_NAV_ITEMS = [
   { href: '/inversores' as Route, label: 'Grows · feed y perfiles', icon: Building2 },
   { href: '/cliente/dashboard' as Route, label: 'Canvas', icon: LayoutGrid },
+  { href: '/cliente/tablero' as Route, label: 'Tablero', icon: Table2 },
   { href: '/cliente/obras' as Route, label: 'Proyectos', icon: Building2 },
   { href: '/cliente/validar' as Route, label: 'Validaciones', icon: BadgeCheck },
   { href: '/cliente/presupuesto' as Route, label: 'Presupuestos', icon: FileSpreadsheet },
   { href: '/cliente/billetera' as Route, label: 'Billetera', icon: Wallet },
+  { href: '/cliente/mensajes' as Route, label: 'Mensajes', icon: MessageSquare },
   { href: '/cliente/agenda-socios' as Route, label: 'Agenda', icon: BookUser },
   { href: '/cliente/notificaciones' as Route, label: 'Notificaciones', icon: Bell },
   { href: '/cliente/cuenta' as Route, label: 'Cuenta', icon: UserCircle },

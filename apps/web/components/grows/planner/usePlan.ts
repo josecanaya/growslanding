@@ -13,6 +13,7 @@ const EMPTY: Plan = { nodes: [], edges: [], budgetGroups: [] };
 export function usePlan(obraId: string) {
   const [plan, setPlan] = useState<Plan>(EMPTY);
   const [name, setName] = useState('');
+  const [example, setExample] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<PlanError | null>(null);
   const [saveState, setSaveState] = useState<SaveState>('guardado');
@@ -36,8 +37,9 @@ export function usePlan(obraId: string) {
         setError({ status: response.status, message: body.message ?? 'No se pudo cargar la obra.' });
         return;
       }
-      const { nodes, edges, budgetGroups, obraNombre, projectKind, pathIds } = body.data;
-      current.current = saved.current = { nodes, edges, budgetGroups };
+      const { nodes, edges, budgetGroups, obraNombre, projectKind, pathIds, fechaInicio } = body.data;
+      current.current = saved.current = { nodes, edges, budgetGroups, fechaInicio: fechaInicio ?? null };
+      setExample(body.data.ejemplo === true);
       envelope.current = { obraNombre, projectKind, pathIds };
       revision.current = body.data.revision;
       setPlan(current.current);
@@ -118,5 +120,5 @@ export function usePlan(obraId: string) {
     return () => { window.removeEventListener('beforeunload', warn); void flush(); };
   }, [flush]);
 
-  return { plan, name, loading, error, saveState, saveMessage, canUndo: history.length > 0, change, undo, flush, reload: load };
+  return { plan, name, example, loading, error, saveState, saveMessage, canUndo: history.length > 0, change, undo, flush, reload: load };
 }

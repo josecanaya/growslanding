@@ -15,12 +15,12 @@ export async function solicitarPresupuestoTareaEnPaquete(
     socioId: string;
     diasPresupuesto: number;
     notasPayload?: string | null;
+    moneda?: string | null;
   },
 ): Promise<
   { ok: true; result: SolicitarPresupuestoPaqueteResult } | { ok: false; error: string }
 > {
   const { tareaId, socioId } = params;
-  const dias = Math.max(1, Math.floor(Number(params.diasPresupuesto) || 1));
 
   const { data: rows, error: listErr } = await supabaseAny
     .from('tareas_presupuestos')
@@ -61,9 +61,8 @@ export async function solicitarPresupuestoTareaEnPaquete(
       tarea_id: tareaId,
       socio_id: socioId,
       monto: 0,
-      moneda: 'ARS',
+      moneda: params.moneda || 'ARS',
       estado: 'PENDIENTE',
-      dias_reales: dias,
       notas,
       updated_at: now,
     })

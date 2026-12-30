@@ -1,8 +1,7 @@
 'use client';
 
-import { GrowsHomeStitch } from '@/components/cliente/proyectos-canvas/GrowsHomeStitch';
+import ClienteHome from '@/components/grows/ClienteHome';
 
-/** Home cliente = layout tipo Stitch (sidebar proyectos + chat central), azul corporativo. */
 export function ClienteDashboardContent() {
-  return <GrowsHomeStitch />;
+  return <ClienteHome />;
 }

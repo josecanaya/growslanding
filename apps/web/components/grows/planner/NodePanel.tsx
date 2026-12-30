@@ -1,10 +1,31 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Minus, Plus, Trash2, X } from 'lucide-react';
 import type { CanvasNode } from '@/lib/types/canvasMultinivel';
 import { phaseIdOf, possiblePredecessors, predecessorsOf, type Plan, type PlanRow, type TaskChanges } from '@/lib/obras/planner';
+import { parseNumber } from '@/lib/obras/planilla';
 import { days, input, toNumber } from './ui';
+
+const UNITS = ['m²', 'm³', 'ml', 'm', 'u', 'gl', 'kg', 'tn', 'hs', 'día', 'mes'];
+
+/** Campo numérico: guarda al salir y, si no se entiende, lo dice al lado en vez de borrarlo. */
+function NumberField({ label, value, placeholder, onSave }: { label: string; value: number | null | undefined; placeholder?: string; onSave: (value: number | null) => void }) {
+  const format = (number: number | null | undefined) => (number == null ? '' : number.toLocaleString('es-AR', { maximumFractionDigits: 4 }));
+  const [text, setText] = useState(format(value));
+  const [problem, setProblem] = useState('');
+  const id = useId();
+  useEffect(() => { setText(format(value)); setProblem(''); }, [value]);
+  return <div className="min-w-0"><label htmlFor={id} className="mb-1.5 block text-xs font-medium text-[#5c7266]">{label}</label>
+    <input id={id} value={text} inputMode="decimal" placeholder={placeholder} aria-invalid={Boolean(problem)} aria-describedby={problem ? `${id}-error` : undefined}
+      onChange={(event) => { setText(event.target.value); setProblem(''); }}
+      onBlur={() => {
+        const next = parseNumber(text);
+        if (next == null && text.trim()) { setProblem('Escribí un número, por ejemplo 1.250,50'); return; }
+        if (next !== (value ?? null)) onSave(next); else setText(format(value));
+      }} className={input} />
+    {problem && <p id={`${id}-error`} className="mt-1 text-xs text-[#973f1b]">{problem}</p>}</div>;
+}
 
 type Props = {
   plan: Plan; node: CanvasNode; row?: PlanRow; currency: string; editable: boolean; published: boolean;
@@ -16,12 +37,10 @@ type Props = {
 export default function NodePanel({ plan, node, row, currency, editable, published, onChange, onMove, onRemove, onClose, onAddPrevious, onRemovePrevious, onSelect }: Props) {
   const isTask = node.type === 'tarea';
   const [title, setTitle] = useState(node.title);
-  const [cost, setCost] = useState('');
   const [notes, setNotes] = useState(node.descripcion ?? '');
   const panel = useRef<HTMLElement>(null);
   useEffect(() => { setTitle(node.title); }, [node.title]);
   useEffect(() => { setNotes(node.descripcion ?? ''); }, [node.descripcion]);
-  useEffect(() => { setCost(node.capitalAmount == null ? '' : node.capitalAmount.toLocaleString('es-AR')); }, [node.capitalAmount]);
   useEffect(() => {
     panel.current?.focus({ preventScroll: true });
     const close = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
@@ -53,10 +72,15 @@ export default function NodePanel({ plan, node, row, currency, editable, publish
               className="w-full min-w-0 bg-transparent text-center text-sm font-semibold outline-none" />
             <button type="button" aria-label="Un día más" onClick={() => onChange({ duracionDias: duration + 1 })} className="p-3"><Plus className="h-4 w-4" /></button>
           </div></div>
-          <label className="min-w-0"><span className={label}>Costo ({node.capitalCurrency ?? currency})</span>
-            <input value={cost} inputMode="decimal" placeholder="Sin costo" onChange={(event) => setCost(event.target.value)}
-              onBlur={() => { const value = toNumber(cost); if (value !== (node.capitalAmount ?? null)) onChange({ capitalAmount: value }); else setCost(value == null ? '' : value.toLocaleString('es-AR')); }} className={input} /></label>
+          <NumberField label={`Costo (${node.capitalCurrency ?? currency})`} value={node.capitalAmount} placeholder="Sin costo" onSave={(value) => onChange({ capitalAmount: value })} />
         </div>
+        <div><div className="grid grid-cols-3 gap-2">
+          <NumberField label="Cantidad" value={node.cantidad} placeholder="—" onSave={(value) => onChange({ cantidad: value })} />
+          <label className="min-w-0"><span className={label}>Unidad</span><select value={node.unidad ?? ''} onChange={(event) => onChange({ unidad: event.target.value || null })} className={input}>
+            <option value="">—</option>{[...new Set([...(node.unidad ? [node.unidad] : []), ...UNITS])].map((unit) => <option key={unit}>{unit}</option>)}</select></label>
+          <NumberField label="Precio" value={node.precioUnitario} placeholder="—" onSave={(value) => onChange({ precioUnitario: value })} />
+        </div><p className="mt-1.5 text-xs text-[#5c7266]">Con cantidad y precio, el costo se calcula solo.</p></div>
+        {(node.avancePct != null || node.pagado != null) && <p className="rounded-xl bg-[#f0f4ef] px-3 py-2 text-sm">{node.avancePct != null && `Avance ${Math.round(node.avancePct)}%`}{node.avancePct != null && node.pagado != null && ' · '}{node.pagado != null && `Ya pagado ${node.pagado.toLocaleString('es-AR')}`}</p>}
         <label className="block"><span className={label}>Fase</span>
           <select value={phaseIdOf(plan.nodes, node.id) ?? ''} onChange={(event) => onMove(event.target.value)} className={input}>
             {phaseIdOf(plan.nodes, node.id) == null && <option value="">Sin fase</option>}

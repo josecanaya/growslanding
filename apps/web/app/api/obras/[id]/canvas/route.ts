@@ -10,6 +10,8 @@ import { persistedToSupabaseRows, supabaseRowsToPersisted } from '@/lib/canvas/c
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
+const isDate = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
+
 async function context(obraId: string) {
   const user = await getSessionUser();
   const authError = !user;
@@ -31,7 +33,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     const { data, error } = await readCanvasSnapshot(gate.client!, id, gate.orgId!);
     if (error) { const e = canvasPersistenceError(error); return NextResponse.json({ success: false, message: e.message }, { status: e.status }); }
     const persisted = supabaseRowsToPersisted(data);
-    return NextResponse.json({ success: true, data: { ...persisted, revision: data.revision, obraProductKind: null, obra: data.obra } });
+    const ui = data.obra.canvas_ui as { fecha_inicio?: unknown; ejemplo?: unknown } | null;
+    return NextResponse.json({ success: true, data: { ...persisted, fechaInicio: isDate(ui?.fecha_inicio) ? ui.fecha_inicio : null, ejemplo: ui?.ejemplo === true, revision: data.revision, obraProductKind: null, obra: data.obra } });
   } catch (e) {
     console.error('[GET canvas]', e);
     return NextResponse.json({ success: false, message: 'No se pudo leer la obra completa.' }, { status: 500 });
@@ -53,6 +56,10 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     let rows;
     try { rows = persistedToSupabaseRows(id, gate.orgId!, composeCanvasPersisted(body)); }
     catch { return NextResponse.json({ success: false, message: 'El canvas contiene nodos o conexiones inválidos.' }, { status: 400 }); }
+    if (body.fechaInicio !== undefined) {
+      if (body.fechaInicio !== null && !isDate(body.fechaInicio)) return NextResponse.json({ success: false, message: 'La fecha de inicio no es válida.' }, { status: 400 });
+      (rows.obrasPatch.canvas_ui as Record<string, unknown>).fecha_inicio = body.fechaInicio;
+    }
     const { data, error } = await saveCanvasSnapshot(gate.client!, id, gate.orgId!, body.expectedRevision, rows);
     if (error) { console.error('[PUT canvas RPC]', error); const e = canvasPersistenceError(error); return NextResponse.json({ success: false, message: e.message }, { status: e.status }); }
     return NextResponse.json({ success: true, message: 'Canvas guardado', data });

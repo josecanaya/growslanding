@@ -255,6 +255,7 @@ export async function GET(request: NextRequest) {
         id,
         tarea_id,
         monto,
+        moneda,
         estado,
         notas,
         cantidad,
@@ -353,6 +354,8 @@ export async function GET(request: NextRequest) {
       status: g.status ?? null,
     }));
 
+    const metadataPorNodo = new Map(canvas_nodes.map((node) => [node.id, node.metadata ?? {}]));
+
     // Procesar presupuestos y calcular duración sugerida
     const presupuestos = presupuestosFiltrados.map((p: any) => {
       // Calcular duración sugerida
@@ -372,6 +375,7 @@ export async function GET(request: NextRequest) {
       let diasReales: number | null = null;
       let observacion: string | null = null;
       let incluyeMateriales: boolean | null = null;
+      let mensajePedido: string | null = null;
       if (p.notas) {
         try {
           const notasParsed = JSON.parse(p.notas);
@@ -381,6 +385,7 @@ export async function GET(request: NextRequest) {
           if (typeof notasParsed.observacion === 'string' && notasParsed.observacion.trim()) {
             observacion = notasParsed.observacion.trim();
           }
+          if (typeof notasParsed.mensaje === 'string') mensajePedido = notasParsed.mensaje;
           if (typeof notasParsed.incluye_materiales === 'boolean') {
             incluyeMateriales = notasParsed.incluye_materiales;
           }
@@ -392,8 +397,13 @@ export async function GET(request: NextRequest) {
       const elemento = p.tareas?.elemento_id ? elementosMap.get(p.tareas.elemento_id) : null;
 
       // Priorizar cantidad y unidad desde tareas_presupuestos, si no están, usar elemento
-      const cantidad = p.cantidad != null ? p.cantidad : (elemento?.cantidad != null ? elemento.cantidad : null);
-      const unidad = p.unidad || elemento?.unidad || null;
+      // En tareas del plan, la cantidad vigente está en el nodo; el elemento «Canvas operativo» trae un 1 técnico.
+      const meta = p.tareas?.canvas_node_id ? metadataPorNodo.get(p.tareas.canvas_node_id) : undefined;
+      const cantidadPlan = Number(meta?.cantidad);
+      const conCantidadPlan = meta?.cantidad != null && Number.isFinite(cantidadPlan) && cantidadPlan > 0;
+      const elementoReal = p.tareas?.canvas_node_id ? null : elemento;
+      const cantidad = conCantidadPlan ? cantidadPlan : (p.cantidad ?? elementoReal?.cantidad ?? null);
+      const unidad = conCantidadPlan ? (typeof meta?.unidad === 'string' ? meta.unidad : null) : (p.unidad || elementoReal?.unidad || null);
 
       return {
         id: p.id,
@@ -403,6 +413,8 @@ export async function GET(request: NextRequest) {
         observacion,
         incluye_materiales: incluyeMateriales,
         monto: p.monto,
+        moneda: p.moneda || 'ARS',
+        mensaje: mensajePedido,
         created_at: p.created_at || null,
         updated_at: p.updated_at || null,
         tarea: p.tareas ? {

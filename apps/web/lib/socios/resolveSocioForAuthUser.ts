@@ -37,7 +37,7 @@ export async function listSocioRecordsForAuthUser(
     const { data: emailRows, error: errEmail } = await sb
       .from('socios')
       .select('id, org_id, email, nombre, user_id')
-      .ilike('email', raw);
+      .ilike('email', raw.replace(/[\\%_]/g, '\\$&'));
 
     if (errEmail) {
       console.warn('[listSocioRecordsForAuthUser] email:', errEmail);

@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import type { Route } from 'next';
 import { useRouter } from 'next/navigation';
 import { Award, ChevronDown, ChevronUp, LogOut, Pencil, Settings, Bell, Shield } from 'lucide-react';
 
@@ -20,6 +22,7 @@ interface CuentaSectionProps {
 }
 
 type SocioPerfilFull = {
+  id?: string;
   nombre: string | null;
   apellido?: string | null;
   nombre_comercial?: string | null;
@@ -90,7 +93,8 @@ export function CuentaSection({ user }: CuentaSectionProps) {
   };
 
   const handlePerfilGuardado = (perfil: SocioPerfilCompleto) => {
-    setCtx({
+    setCtx((actual) => ({
+      id: actual?.id,
       nombre: perfil.nombre,
       apellido: perfil.apellido,
       nombre_comercial: perfil.nombre_comercial,
@@ -102,7 +106,7 @@ export function CuentaSection({ user }: CuentaSectionProps) {
       descripcion: perfil.descripcion,
       avatar_url: perfil.avatar_url,
       especialidades_secundarias: perfil.especialidades_secundarias,
-    });
+    }));
   };
 
   return (
@@ -175,6 +179,14 @@ export function CuentaSection({ user }: CuentaSectionProps) {
             especialidades_secundarias: ctx?.especialidades_secundarias ?? [],
           }}
         />
+        {ctx?.id ? (
+          <Link
+            href={`/contratistas/${ctx.id}` as Route}
+            className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-[#163274] hover:underline"
+          >
+            Ver mi perfil público
+          </Link>
+        ) : null}
       </div>
 
       <div className="mt-8 px-4">

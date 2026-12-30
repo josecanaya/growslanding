@@ -5,6 +5,7 @@ import { Loader2, Bell, MessageSquare } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCurrentUser } from '@/lib/hooks/useCurrentUser';
 import { BaseCard, Button, EmptyState } from '@/components/ui/grows';
+import { enlaceAvisoSocio } from '@/lib/socio/avisos';
 import { ListaNotificaciones, type NotificacionItem } from '@/components/cliente/mensajeria/ListaNotificaciones';
 import { createClientComponentClient } from '@supabase/auth-helpers-nextjs';
 import type { Database } from '@/lib/types/supabase.gen';
@@ -183,6 +184,7 @@ export function Notificaciones({ user }: NotificacionesProps) {
           tipo: normalizarTipo(item.tipo),
           fecha: item.created_at || item.fecha || new Date().toISOString(),
           leida: Boolean(item.leida),
+          href: enlaceAvisoSocio(item),
           destinatario: user.name,
         }));
         setNotificaciones(items);
@@ -224,6 +226,7 @@ export function Notificaciones({ user }: NotificacionesProps) {
               tipo: (payload.new.tipo === 'presupuesto_aprobado' ? 'success' : 'info') as NotificacionItem['tipo'],
               fecha: payload.new.created_at || new Date().toISOString(),
               leida: Boolean(payload.new.leida),
+              href: enlaceAvisoSocio(payload.new),
               destinatario: user.name,
             };
             
@@ -282,6 +285,7 @@ export function Notificaciones({ user }: NotificacionesProps) {
           tipo: (item.tipo === 'presupuesto_aprobado' ? 'success' : 'info') as NotificacionItem['tipo'],
           fecha: item.created_at || item.fecha || new Date().toISOString(),
           leida: Boolean(item.leida),
+          href: enlaceAvisoSocio(item),
           destinatario: user.name,
         }));
         setNotificaciones(items);

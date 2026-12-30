@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 
+import type { Route } from 'next';
 import { useRouter } from 'next/navigation';
 
 import { useCurrentUser } from '@/lib/hooks/useCurrentUser';
@@ -25,7 +26,6 @@ import { computeCanvasTaskCpm } from './canvasMultinivelCpm';
 import { ScopeCanvasPanel } from './ScopeCanvasPanel';
 import { ProjectXmlImportPreviewModal } from './ProjectXmlImportPreviewModal';
 import { PublicarTareasCanvasModal } from './PublicarTareasCanvasModal';
-import { CanvasPresupuestosTab } from './CanvasPresupuestosTab';
 import { CanvasArchivoTab } from './CanvasArchivoTab';
 import { CanvasPublicarTab } from './CanvasPublicarTab';
 import { CanvasCronogramaTab } from './CanvasCronogramaTab';
@@ -126,7 +126,6 @@ export function CanvasObraEditor({ obraId }: Props) {
     obraProductKind,
     budgetGroups,
     createBudgetGroup,
-    patchBudgetGroup,
     applyBudgetGroupToNode,
     tareaPublicacionByNodeId,
     refreshTareaPublicacion,
@@ -661,17 +660,16 @@ export function CanvasObraEditor({ obraId }: Props) {
           </InstrumentPanel>
         ) : panel === 'presupuestos' ? (
           <InstrumentPanel id="presupuestos" title="Presupuestos" onClose={() => setPanel(null)} wide>
-            <CanvasPresupuestosTab
-              obraId={obraId}
-              obraNombre={obraNombre}
-              budgetGroups={budgetGroups}
-              nodes={nodes}
-              tareaPublicacionByNodeId={tareaPublicacionByNodeId}
-              patchBudgetGroup={patchBudgetGroup}
-              createBudgetGroup={createBudgetGroup}
-              saveCanvasSnapshotToCloud={saveCanvasSnapshotToCloud}
-              onOpenCanvasTab={() => setPanel(null)}
-            />
+            <div className="space-y-4 p-6 text-sm">
+              <p>Los pedidos de precio ahora se hacen desde la etapa Pliegos de la obra.</p>
+              <button
+                type="button"
+                className="rounded-full bg-[#19362d] px-5 py-2.5 font-semibold text-white"
+                onClick={() => router.push(`/obras/${obraId}?vista=pliegos` as Route)}
+              >
+                Ir a Pliegos
+              </button>
+            </div>
           </InstrumentPanel>
         ) : null}
 
@@ -837,17 +835,16 @@ export function CanvasObraEditor({ obraId }: Props) {
                     }}
                   />
                 ) : editorTab === 'presupuestos' ? (
-                  <CanvasPresupuestosTab
-                    obraId={obraId}
-                    obraNombre={obraNombre}
-                    budgetGroups={budgetGroups}
-                    nodes={nodes}
-                    tareaPublicacionByNodeId={tareaPublicacionByNodeId}
-                    patchBudgetGroup={patchBudgetGroup}
-                    createBudgetGroup={createBudgetGroup}
-                    saveCanvasSnapshotToCloud={saveCanvasSnapshotToCloud}
-                    onOpenCanvasTab={() => setEditorTab('canvas')}
-                  />
+                  <div className="space-y-4 p-6 text-sm">
+              <p>Los pedidos de precio ahora se hacen desde la etapa Pliegos de la obra.</p>
+              <button
+                type="button"
+                className="rounded-full bg-[#19362d] px-5 py-2.5 font-semibold text-white"
+                onClick={() => router.push(`/obras/${obraId}?vista=pliegos` as Route)}
+              >
+                Ir a Pliegos
+              </button>
+            </div>
                 ) : null}
               </div>
             )}

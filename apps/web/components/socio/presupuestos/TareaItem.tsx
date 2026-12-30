@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Calendar, ChevronDown, ChevronUp, Edit3 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { formatArgentineNumber, parseArgentineNumber, formatPesos } from '@/lib/utils/format';
+import { formatArgentineNumber, parseArgentineNumber, formatMoneda } from '@/lib/utils/format';
 import { cn } from '@/lib/utils';
 import { presupuestoLineaEstado } from '@/lib/socio/presupuestoLineaEstado';
 
@@ -33,6 +33,8 @@ interface PresupuestoItem {
   dias_reales: number | null;
   observacion?: string | null;
   monto: number | null;
+  moneda?: string | null;
+  mensaje?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
   tarea: {
@@ -184,6 +186,12 @@ export function TareaItem({
             {breadcrumb && breadcrumb.length > 0 ? (
               <p className="mt-0.5 line-clamp-1 text-[11px] text-[#43617c]">{breadcrumb.join(' · ')}</p>
             ) : null}
+            {presupuesto.elemento?.cantidad != null ? (
+              <p className="mt-1 text-xs font-semibold text-slate-800">
+                Cantidad: {presupuesto.elemento.cantidad.toLocaleString('es-AR', { maximumFractionDigits: 2 })} {presupuesto.elemento.unidad ?? ''}
+              </p>
+            ) : null}
+            {presupuesto.mensaje ? <p className="mt-1 text-[11px] text-slate-600">{presupuesto.mensaje}</p> : null}
             {ubicacionCorta ? (
               <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-500">{ubicacionCorta}</p>
             ) : null}
@@ -200,7 +208,7 @@ export function TareaItem({
           <div className="shrink-0 text-right">
             <p className="text-[9px] font-bold uppercase tracking-wide text-slate-400">Monto</p>
             <p className="text-sm font-bold tabular-nums text-[#163274]">
-              {montoValor ? formatPesos(Number(montoValor)) : '—'}
+              {montoValor ? formatMoneda(Number(montoValor), presupuesto.moneda) : '—'}
             </p>
             <p className="mt-1 text-[9px] font-bold uppercase tracking-wide text-slate-400">Plazo</p>
             <p className="text-sm font-bold tabular-nums text-[#163274]">{diasValor || '—'} d</p>
@@ -337,7 +345,7 @@ export function TareaItem({
           <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-center sm:text-right">
             <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Presupuesto</p>
             <p className={cn('text-lg font-bold tabular-nums', NAVY)}>
-              {montoValor ? formatPesos(Number(montoValor)) : '—'}
+              {montoValor ? formatMoneda(Number(montoValor), presupuesto.moneda) : '—'}
             </p>
           </div>
         </div>

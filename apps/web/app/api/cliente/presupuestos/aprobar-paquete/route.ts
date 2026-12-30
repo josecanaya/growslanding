@@ -1,11 +1,8 @@
 import { getSessionUser } from '@/lib/auth/session-user';
 import { NextRequest, NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs';
 import { z } from 'zod';
 import { createServiceSupabaseClient } from '@/lib/supabase-server';
-import type { Database } from '@/lib/types/supabase.gen';
-import { aprobarPresupuestoCliente } from '@/lib/services/cliente-aprobar-presupuesto.service';
+import { adjudicarPresupuestos } from '@/lib/services/cliente-aprobar-presupuesto.service';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -43,20 +40,7 @@ export async function POST(request: NextRequest) {
     }
 
     const supabase = createServiceSupabaseClient();
-    const supabaseAny = supabase as any;
-
-    const ids = [...new Set(parsed.data.presupuesto_ids)];
-    const aprobados: string[] = [];
-    const omitidos: Array<{ id: string; error: string }> = [];
-
-    for (const id of ids) {
-      const result = await aprobarPresupuestoCliente(supabaseAny, user, id);
-      if (result.ok) {
-        aprobados.push(id);
-      } else {
-        omitidos.push({ id, error: result.error });
-      }
-    }
+    const { aprobados, omitidos, avisos, plan } = await adjudicarPresupuestos(supabase as any, user, parsed.data.presupuesto_ids);
 
     if (aprobados.length === 0) {
       return NextResponse.json(
@@ -65,7 +49,7 @@ export async function POST(request: NextRequest) {
           error: omitidos[0]?.error ?? 'No se pudo aprobar ningún presupuesto',
           omitidos,
         },
-        { status: omitidos[0] ? 400 : 500 },
+        { status: omitidos[0]?.httpStatus ?? 500 },
       );
     }
 
@@ -73,6 +57,8 @@ export async function POST(request: NextRequest) {
       success: true,
       aprobados: aprobados.length,
       omitidos,
+      avisos,
+      plan,
     });
   } catch (e) {
     console.error('[POST /api/cliente/presupuestos/aprobar-paquete]', e);

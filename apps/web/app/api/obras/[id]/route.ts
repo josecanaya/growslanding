@@ -4,6 +4,7 @@ import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs";
 import { createServiceSupabaseClient } from "@/lib/supabase-server";
 import type { Database } from "@/lib/types/supabase.gen";
 import { listAccessibleOrgIds } from "@/lib/orgs";
+import { requireObraAccess, respuestaSinAcceso } from "@/lib/obra-access";
 
 /**
  * Sesion + organizaciones accesibles. Todas las rutas de esta carpeta usan
@@ -103,10 +104,9 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    // 1) Validar sesión + pertenencia de la obra a una org accesible
+    // 1) Solo el dueño o un líder aceptado modifica la obra
     const { id } = await params;
-    const gate = await gateObraPorOrg(id);
-    if (!gate.ok) return gate.response;
+    const gate = await requireObraAccess(id, true);
 
     // 2) Parsear body
     const body = await request.json();
@@ -173,6 +173,8 @@ export async function PATCH(
       data: obra,
     });
   } catch (error) {
+    const sinAcceso = respuestaSinAcceso(error);
+    if (sinAcceso) return sinAcceso;
     console.error("Error en PATCH /api/obras/[id]:", error);
     return NextResponse.json(
       { success: false, error: error instanceof Error ? error.message : "Error interno" },
@@ -186,10 +188,9 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    // 1-2) Validar sesión + pertenencia de la obra a una org accesible
+    // 1-2) Solo el dueño o un líder aceptado borra la obra
     const { id } = await params;
-    const gate = await gateObraPorOrg(id);
-    if (!gate.ok) return gate.response;
+    const gate = await requireObraAccess(id, true);
 
     // 3) Eliminar obra
     const { error: deleteError } = await gate.supabase
@@ -210,6 +211,8 @@ export async function DELETE(
       data: { id },
     });
   } catch (error) {
+    const sinAcceso = respuestaSinAcceso(error);
+    if (sinAcceso) return sinAcceso;
     console.error("Error en DELETE /api/obras/[id]:", error);
     return NextResponse.json(
       { success: false, error: error instanceof Error ? error.message : "Error interno" },

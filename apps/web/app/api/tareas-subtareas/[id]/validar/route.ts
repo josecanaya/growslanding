@@ -34,7 +34,7 @@ export async function POST(
         : body?.accion === 'validar_en_obra'
           ? 'validar_en_obra'
           : 'validar';
-    const motivo: string | undefined = typeof body?.motivo === 'string' ? body.motivo : undefined;
+    const motivo: string | undefined = typeof body?.motivo === 'string' ? body.motivo.trim().slice(0, 1000) : undefined;
 
     const user = await getSessionUser();
     const authError = !user;
@@ -65,8 +65,8 @@ export async function POST(
 
     const orgId = String(subtarea.tareas?.org_id ?? '');
     const appMeta = (user.app_metadata ?? {}) as Record<string, unknown>;
-    const userMeta = (user.user_metadata ?? {}) as Record<string, unknown>;
-    const role = normalizeRole(appMeta.role ?? userMeta.role);
+    // user_metadata lo puede editar la propia persona: no sirve para dar permisos.
+    const role = normalizeRole(appMeta.role);
 
     const puedeValidar =
       role === 'ADMIN' ||
@@ -81,6 +81,10 @@ export async function POST(
         },
         { status: 403 },
       );
+    }
+
+    if (accion === 'rechazar' && !motivo) {
+      return NextResponse.json({ success: false, error: 'Contá qué hay que rehacer.' }, { status: 400 });
     }
 
     const estadoNorm = normalizeEstadoBloqueParaOperacion(subtarea.estado);
@@ -115,7 +119,7 @@ export async function POST(
       );
     }
 
-    const { tareaValidada, validadoEnObra, reconciliacion, walletWarning } =
+    const { tareaValidada, validadoEnObra, reconciliacion, walletWarning, avance } =
       await SubtareaValidarService.ejecutar({
         subtareaId: id,
         actorUserId: user.id,
@@ -127,6 +131,7 @@ export async function POST(
     return NextResponse.json({
       success: true,
       tareaValidada,
+      avance,
       validadoEnObra: validadoEnObra ?? false,
       reconciliacion: reconciliacion ?? undefined,
       walletWarning: walletWarning ?? undefined,

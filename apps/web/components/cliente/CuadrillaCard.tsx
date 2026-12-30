@@ -1,21 +1,19 @@
-import { Star, HardHat } from 'lucide-react';
+import Link from 'next/link';
+import type { Route } from 'next';
+import { HardHat } from 'lucide-react';
 import { StatusBadge } from '@/components/cliente/StatusBadge';
 
 export function CuadrillaCard({
-  id: _id,
+  id,
   nombre,
   especialidad,
   disponibilidad,
-  score,
-  obrasSimultaneas,
   nota,
 }: {
   id?: string;
   nombre: string;
   especialidad: string;
   disponibilidad: string;
-  score: number;
-  obrasSimultaneas: number;
   nota?: string;
 }) {
   return (
@@ -30,14 +28,10 @@ export function CuadrillaCard({
             <p className="text-sm text-slate-600">{especialidad}</p>
           </div>
         </div>
-        <div className="flex items-center gap-1 text-sm font-semibold text-amber-700">
-          <Star className="h-4 w-4 fill-amber-400 text-amber-500" />
-          {score.toFixed(1)}
-        </div>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <StatusBadge label={disponibilidad} />
-        <span className="text-xs text-slate-500">{obrasSimultaneas} obra(s) activas</span>
+        {id ? <Link href={`/contratistas/${id}` as Route} className="inline-flex min-h-9 items-center text-sm font-semibold text-[#002E5D] hover:underline">Ver trabajos certificados</Link> : null}
       </div>
       {nota ? <p className="mt-3 text-xs text-slate-500">{nota}</p> : null}
     </div>

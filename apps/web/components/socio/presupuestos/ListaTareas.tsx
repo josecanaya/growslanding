@@ -20,6 +20,8 @@ export interface PresupuestoListaItem {
   observacion?: string | null;
   incluye_materiales?: boolean | null;
   monto: number | null;
+  moneda?: string | null;
+  mensaje?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
   tarea: {

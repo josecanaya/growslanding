@@ -3,10 +3,25 @@ import { cookies } from 'next/headers';
 import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs';
 import { createServiceSupabaseClient } from '@/lib/supabase-server';
 import type { Database } from '@/lib/types/supabase.gen';
+import { contextStoragePath } from '@/lib/legajo/storage-contract';
+import { resolveSocioRecordForAuthUser } from '@/lib/socios/resolveSocioForAuthUser';
 import { socioPuedeAccederDatosObra } from '@/lib/socios/agenda-access';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
+
+type Documento = { id: string; nombre_archivo: string; url: string; categoria: string | null; created_at: string };
+
+/** Los archivos privados salen con un enlace que vence en una hora. */
+async function firmar(supabase: ReturnType<typeof createServiceSupabaseClient>, obraId: string, documentos: Documento[]) {
+  const planos = await Promise.all(documentos.map(async ({ id, nombre_archivo, url, categoria, created_at }) => {
+    const path = contextStoragePath(url ?? '', obraId);
+    if (!path) return /^https:\/\//.test(url ?? '') ? { id, nombre_archivo, url, categoria, created_at } : null;
+    const signed = await supabase.storage.from('legajo').createSignedUrl(path, 3600);
+    return signed.data?.signedUrl ? { id, nombre_archivo, url: signed.data.signedUrl, categoria, created_at } : null;
+  }));
+  return planos.filter((plano) => plano != null);
+}
 
 /**
  * GET /api/socio/obras/[obra_id]/planos
@@ -26,24 +41,15 @@ export async function GET(
       data: { user },
     } = await supabaseAuth.auth.getUser();
 
-    if (!user || !user.email) {
+    if (!user) {
       return NextResponse.json({ message: 'No autenticado' }, { status: 401 });
     }
 
     const supabase = createServiceSupabaseClient();
 
-    // Obtener socio_id del usuario autenticado
-    const { data: socio, error: socioError } = await supabase
-      .from('socios')
-      .select('id, org_id, email')
-      .eq('email', user.email)
-      .maybeSingle();
-
-    if (socioError || !socio) {
-      return NextResponse.json(
-        { message: 'Socio no encontrado' },
-        { status: 404 }
-      );
+    const socio = await resolveSocioRecordForAuthUser(supabase, { id: user.id, email: user.email ?? null });
+    if (!socio) {
+      return NextResponse.json({ message: 'Socio no encontrado' }, { status: 404 });
     }
 
     // Validar que la obra pertenece a la misma org
@@ -81,15 +87,7 @@ export async function GET(
 
     // Si hay planos, devolverlos
     if (planosData && planosData.length > 0) {
-      return NextResponse.json({
-        planos: planosData.map((p: any) => ({
-          id: p.id,
-          nombre_archivo: p.nombre_archivo,
-          url: p.url,
-          categoria: p.categoria,
-          created_at: p.created_at,
-        })),
-      });
+      return NextResponse.json({ planos: await firmar(supabase, obra_id, planosData) }, { headers: { 'Cache-Control': 'no-store' } });
     }
 
     // Si no hay planos, buscar todos los PDFs
@@ -105,15 +103,7 @@ export async function GET(
       return NextResponse.json({ planos: [] });
     }
 
-    return NextResponse.json({
-      planos: (pdfsData || []).map((p: any) => ({
-        id: p.id,
-        nombre_archivo: p.nombre_archivo,
-        url: p.url,
-        categoria: p.categoria,
-        created_at: p.created_at,
-      })),
-    });
+    return NextResponse.json({ planos: await firmar(supabase, obra_id, pdfsData ?? []) }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('[PLANOS] Error:', error);
     return NextResponse.json(

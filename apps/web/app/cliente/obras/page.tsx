@@ -28,7 +28,7 @@ export default function ObrasPage() {
     const nombre = obra?.name || 'esta obra';
     if (
       !window.confirm(
-        `¿Eliminar "${nombre}"? Se borrará en el servidor. Si hay tareas u otros datos vinculados, puede fallar por restricciones de la base.`,
+        `¿Eliminar "${nombre}"? Se borran su plan y sus archivos, y no se puede deshacer. Si ya tiene trabajos o pagos, puede que no se pueda borrar.`,
       )
     ) {
       return;
@@ -58,12 +58,12 @@ export default function ObrasPage() {
   return (
     <div className="mx-auto max-w-7xl space-y-8">
       <SectionHeader
-        title="Proyectos"
+        title="Obras"
         description="Abrí una obra para organizar sus tareas."
         action={
           <Link href="/cliente/proyectos/nuevo">
             <Button variant="primary" size="sm" icon={<Plus className="h-4 w-4" />}>
-              Nuevo proyecto
+              Nueva obra
             </Button>
           </Link>
         }
@@ -80,9 +80,11 @@ export default function ObrasPage() {
           Cargando obras…
         </div>
       ) : obras.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-slate-600">
-          Todavía no hay proyectos.
-        </p>
+        <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center">
+          <p className="font-medium text-slate-900">Todavía no tenés obras</p>
+          <p className="mt-1 text-sm text-slate-600">Alcanza con el nombre y la zona para empezar.</p>
+          <Link href="/cliente/proyectos/nuevo" className="mt-4 inline-block"><Button variant="primary" size="sm">Crear obra</Button></Link>
+        </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {obras.map((o) => (
@@ -100,9 +102,6 @@ export default function ObrasPage() {
           ))}
         </div>
       )}
-      <Link className="inline-block text-sm text-slate-600 underline" href="/cliente/obras/nueva">
-        Alta de obra con datos técnicos
-      </Link>
     </div>
   );
 }

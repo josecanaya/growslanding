@@ -1,5 +1,6 @@
 'use client';
 
+import { APP_WEB_URLS } from '@/lib/config';
 import { AlertTriangle, Wrench, TrendingDown, ArrowRight, CheckCircle, Zap, Users, BarChart3, Shield, Calendar, CreditCard, MessageCircle, Clock, Lightbulb } from 'lucide-react';
 
 // Componente para conversaciones estilo WhatsApp
@@ -367,10 +368,10 @@ export function IntegratedSolutionSection() {
                 <p className="text-xl text-grows-background mb-8 max-w-2xl mx-auto leading-relaxed">
                   Únete a los estudios de arquitectura y constructoras que ya gestionan sus proyectos con GROWS
                 </p>
-                <button className="group bg-grows-secondary text-grows-text-primary px-10 py-4 rounded-lg text-lg font-bold hover:bg-grows-secondary/90 hover:shadow-grows-lg transition-all duration-300 flex items-center justify-center gap-3 mx-auto hover:scale-105">
+                <a href={APP_WEB_URLS.register()} className="group bg-grows-secondary text-grows-text-primary px-10 py-4 rounded-lg text-lg font-bold hover:bg-grows-secondary/90 hover:shadow-grows-lg transition-all duration-300 flex items-center justify-center gap-3 mx-auto hover:scale-105">
                   Probar GROWS gratis
                   <ArrowRight className="h-5 w-5 group-hover:translate-x-1 transition-transform" />
-                </button>
+                </a>
               </div>
             </div>
           </div>

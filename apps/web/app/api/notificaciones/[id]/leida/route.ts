@@ -1,81 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServiceSupabaseClient } from '@/lib/supabase-server';
-
-type SupabaseRow = Record<string, unknown>;
+import { esUuid, identidadesDeSesion, ObraAccessError, respuestaSinAcceso } from '@/lib/obra-access';
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const supabase = createServiceSupabaseClient();
-    const supabaseAny = supabase as any;
-    const usuarioId = request.headers.get('x-usuario-id');
+    const { supabase, ids } = await identidadesDeSesion();
+    if (!esUuid(id)) throw new ObraAccessError(400, 'Aviso inválido.');
+    const db = supabase as any;
+    const { data: aviso, error: readError } = await db.from('notificaciones').select('id, destinatario_id').eq('id', id).maybeSingle();
+    if (readError) throw readError;
+    if (!aviso) throw new ObraAccessError(404, 'Aviso no encontrado.');
+    if (!ids.includes(aviso.destinatario_id)) throw new ObraAccessError(403, 'Ese aviso no es para vos.');
 
-    if (!usuarioId) {
-      return NextResponse.json(
-        { success: false, error: 'Falta x-usuario-id' },
-        { status: 400 }
-      );
-    }
+    const { error } = await db.from('notificaciones').update({ leida: true }).eq('id', id);
+    if (error) throw error;
 
-    // Primero verificar que la notificación existe y pertenece al usuario
-    const { data: notificacion, error: fetchError } = await supabaseAny
-      .from('notificaciones')
-      .select('id, destinatario_id, leida')
-      .eq('id', id)
-      .single();
-
-    if (fetchError || !notificacion) {
-      return NextResponse.json(
-        { success: false, error: 'Notificación no encontrada' },
-        { status: 404 }
-      );
-    }
-
-    // Validar que el usuario es el destinatario
-    if (notificacion.destinatario_id !== usuarioId) {
-      return NextResponse.json(
-        { success: false, error: 'No tenés permiso para marcar esta notificación como leída' },
-        { status: 403 }
-      );
-    }
-
-    // Actualizar a leída
-    const { error: updateError } = await supabaseAny
-      .from('notificaciones')
-      .update({ leida: true })
-      .eq('id', id)
-      .eq('destinatario_id', usuarioId);
-
-    if (updateError) {
-      console.error('[PATCH /api/notificaciones/[id]/leida] Error:', updateError);
-      return NextResponse.json({ success: false, error: updateError.message }, { status: 500 });
-    }
-
-    // Obtener lista actualizada de notificaciones del usuario
     const orgId = request.headers.get('x-organizacion-id');
-    if (orgId) {
-      const { data: notificacionesActualizadas } = await supabaseAny
-        .from('notificaciones')
-        .select('*')
-        .eq('org_id', orgId)
-        .eq('destinatario_id', usuarioId)
-        .order('created_at', { ascending: false });
-
-      return NextResponse.json({
-        success: true,
-        id,
-        data: notificacionesActualizadas || [],
-      });
-    }
-
-    return NextResponse.json({ success: true, id });
-  } catch (error: any) {
-    console.error('[PATCH /api/notificaciones/[id]/leida] Excepción:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message ?? 'Error interno' },
-      { status: 500 },
-    );
+    if (!esUuid(orgId)) return NextResponse.json({ success: true, id });
+    const { data } = await db.from('notificaciones').select('*').eq('org_id', orgId)
+      .eq('destinatario_id', aviso.destinatario_id).order('created_at', { ascending: false });
+    return NextResponse.json({ success: true, id, data: data ?? [] });
+  } catch (error) {
+    const sinAcceso = respuestaSinAcceso(error);
+    if (sinAcceso) return sinAcceso;
+    console.error('[PATCH /api/notificaciones/[id]/leida]', error);
+    return NextResponse.json({ success: false, error: 'No se pudo marcar como leída.' }, { status: 500 });
   }
 }
-
-

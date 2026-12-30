@@ -1,9 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import type { Route } from 'next';
 import { Bell } from 'lucide-react';
 import { SectionHeader } from '@/components/cliente/SectionHeader';
 import { useCurrentUser } from '@/lib/hooks/useCurrentUser';
+import { noticeLinks, type NoticeLink } from '@/lib/cliente/avisos';
 
 type Item = {
   id: string;
@@ -11,6 +14,7 @@ type Item = {
   cuerpo: string;
   fecha: string;
   leida: boolean;
+  enlaces: NoticeLink[];
 };
 
 function formatFecha(iso: string) {
@@ -51,6 +55,7 @@ export default function ClienteNotificacionesPage() {
             cuerpo: n.mensaje || n.descripcion || n.cuerpo || '',
             fecha: n.created_at || n.fecha || new Date().toISOString(),
             leida: Boolean(n.leida),
+            enlaces: noticeLinks(n),
           })),
         );
       } else {
@@ -97,7 +102,16 @@ export default function ClienteNotificacionesPage() {
               <div>
                 <p className="font-semibold text-slate-900">{n.titulo}</p>
                 <p className="text-sm text-slate-600">{n.cuerpo}</p>
-                <p className="mt-1 text-xs text-slate-400">{formatFecha(n.fecha)}</p>
+                <p className="mt-1 text-xs text-slate-500">{formatFecha(n.fecha)}</p>
+                {n.enlaces.length ? (
+                  <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                    {n.enlaces.map((enlace) => (
+                      <Link key={enlace.href} href={enlace.href as Route} className="inline-flex min-h-9 items-center text-sm font-semibold text-[#002E5D] hover:underline">
+                        {enlace.label}
+                      </Link>
+                    ))}
+                  </p>
+                ) : null}
               </div>
             </li>
           ))}

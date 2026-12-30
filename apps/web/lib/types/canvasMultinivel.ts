@@ -166,6 +166,13 @@ export type CanvasNode = {
   capitalAmount?: number | null;
   /** proyecto_vivo: moneda de C; default USD. */
   capitalCurrency?: string | null;
+  /** Cómputo: el costo sale de cantidad por precio. Se guarda en metadata. */
+  codigo?: string | null;
+  cantidad?: number | null;
+  unidad?: string | null;
+  precioUnitario?: number | null;
+  /** Lo que ya se pagó de la tarea antes de cargarla. Informativo: no mueve dinero. */
+  pagado?: number | null;
   /** Sugerencia del orquestador. Ausente = creada por humano. */
   orquestador?: {
     origen: 'agente';

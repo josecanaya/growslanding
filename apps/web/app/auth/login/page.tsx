@@ -1,5 +1,7 @@
 'use client';
 import { safeReturnPath } from '@/lib/auth/public-paths';
+import { profileRoles } from '@/lib/auth/profile-roles';
+import { mensajeDeAuth } from '@/lib/auth/form';
 
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import {
@@ -18,6 +20,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import type { Database } from '@/lib/types/supabase.gen';
 import { getAppWebUrl, RELAX_CLIENT_AUTH_THROTTLE } from '@/lib/config';
 
+const MUCHOS_INTENTOS = 'Hubo muchos intentos seguidos. Esperá unos minutos y probá de nuevo.';
+
 function StatusMessage({ 
   text, 
   onDismiss 
@@ -30,9 +34,7 @@ function StatusMessage({
   }
 
   const isRateLimit =
-    text.toLowerCase().includes('límite') ||
-    text.toLowerCase().includes('rate limit') ||
-    text.toLowerCase().includes('429');
+    text.toLowerCase().includes('muchos intentos');
 
   return (
     <div className={`rounded-lg border px-4 py-3 text-sm ${
@@ -41,7 +43,7 @@ function StatusMessage({
         : 'border-red-200 bg-red-50 text-red-700'
     }`}>
       <div className="flex items-start justify-between gap-2">
-        <p className="flex-1">{text}</p>
+        <p className="flex-1" role="alert">{text}</p>
         {onDismiss && (
           <button
             onClick={onDismiss}
@@ -87,6 +89,12 @@ function LoginPageContent() {
   const redirectParam = searchParams?.get('redirect') ?? null;
   const redirectTarget = safeReturnPath(redirectParam);
   const errorParam = searchParams?.get('error') ?? null;
+  const registerHref = redirectParam ? `/auth/register?redirect=${encodeURIComponent(redirectTarget)}` : '/auth/register';
+
+  /** Una cuenta sin perfil y sin destino pedido primero elige qué quiere hacer. */
+  function destinoPara(user: Parameters<typeof profileRoles>[0]): Route {
+    return (!redirectParam && profileRoles(user).length === 0 ? '/auth/select-role' : redirectTarget) as Route;
+  }
 
   /** El bloqueo en localStorage dejaba sin Google OAuth aunque Supabase ya estuviera bien. Solo informamos, no bloqueamos. */
   /** En desarrollo limpiamos bloqueos locales viejos para poder reintentar OAuth sin esperar minutos. */
@@ -111,7 +119,7 @@ function LoginPageContent() {
     const minutesLeft = Math.ceil((untilTime - now) / (1000 * 60));
     if (!errorParam || errorParam !== 'rate_limit') {
       setStatusMessage(
-        `Hubo muchos intentos de login recientes en este navegador. Podés usar igual «Ingresar con Google»; si Supabase sigue limitando, esperá ~${minutesLeft} min. o usá email y contraseña.`,
+        `Hubo muchos intentos desde este navegador. Si no podés ingresar, probá de nuevo en ${minutesLeft} min.`,
       );
     }
   }, [errorParam]);
@@ -123,7 +131,7 @@ function LoginPageContent() {
     }
 
     if (errorParam === 'unauthorized') {
-      setStatusMessage('No tienes acceso a la seccion solicitada.');
+      setStatusMessage('No tenés acceso a esa sección.');
       return;
     }
 
@@ -133,23 +141,26 @@ function LoginPageContent() {
         localStorage.setItem('supabase_rate_limit_until', rateLimitUntil.toString());
       }
       setStatusMessage(
-        RELAX_CLIENT_AUTH_THROTTLE
-          ? 'Supabase respondió con 429 al intercambiar el código. Esperá unos segundos y volvé a «Ingresar con Google»; en local no aplicamos bloqueo largo en el navegador.'
-          : 'Supabase bloqueó temporalmente el login (429): suele pasar tras muchos intentos con Google en poco tiempo. Esperá 10–15 minutos, probá email y contraseña, o tocá «Quitar aviso…» y reintentá.',
+        MUCHOS_INTENTOS,
       );
       return;
     }
 
     if (errorParam === 'supabase_429') {
       setStatusMessage(
-        'Muchas peticiones seguidas a Supabase (429). Esperá 15–60 s y reintentá con Google; si persiste, probá otra red o email/contraseña.',
+        MUCHOS_INTENTOS,
       );
+      return;
+    }
+
+    if (errorParam === 'link_expired') {
+      setStatusMessage('Ese enlace venció o ya se usó. Ingresá con tu contraseña o pedí un correo nuevo.');
       return;
     }
 
     if (errorParam === 'oauth_failed') {
       setStatusMessage(
-        'No se pudo completar el inicio de sesión con Google. Por favor, intenta nuevamente o usa el método de email y contraseña.'
+        'No se pudo ingresar con Google. Probá de nuevo o usá tu correo y contraseña.'
       );
       return;
     }
@@ -163,13 +174,13 @@ function LoginPageContent() {
 
     if (errorParam === 'pkce_error') {
       setStatusMessage(
-        'No se pudo completar la autenticación con Google (code_verifier faltante). Cerrá otras pestañas de GROWS, quedate en esta ventana y volvé a hacer clic en "Ingresar con Google". Si sigue fallando, usá email y contraseña.'
+        'No pudimos abrir tu sesión desde ese enlace. Si venís de confirmar tu correo, ya está: ingresá con tu contraseña. Si usaste Google, probá de nuevo en esta misma ventana.'
       );
       return;
     }
 
     if (errorParam) {
-      setStatusMessage('No se pudo validar tu sesion. Intenta nuevamente.');
+      setStatusMessage('No pudimos validar tu sesión. Probá de nuevo.');
       return;
     }
 
@@ -201,10 +212,7 @@ function LoginPageContent() {
             localStorage.setItem('supabase_rate_limit_until', rateLimitUntil.toString());
           }
           setStatusMessage(
-            RELAX_CLIENT_AUTH_THROTTLE
-              ? 'Supabase respondió 429 al leer la sesión. Esperá unos segundos y reintentá; en local no guardamos bloqueo largo.'
-              : 'Supabase respondió con límite temporal (429). Podés reintentar con Google en unos minutos o usá email y contraseña.'
-          );
+            MUCHOS_INTENTOS);
           return;
         }
 
@@ -213,7 +221,7 @@ function LoginPageContent() {
         }
 
         setStatusMessage(null);
-        if (pathname !== redirectTarget) router.replace(redirectTarget as Route);
+        if (pathname !== redirectTarget) router.replace(destinoPara(data.session.user));
       } catch (err) {
         const error = err as { message?: string; status?: number };
         const isRateLimit =
@@ -227,10 +235,7 @@ function LoginPageContent() {
             localStorage.setItem('supabase_rate_limit_until', rateLimitUntil.toString());
           }
           setStatusMessage(
-            RELAX_CLIENT_AUTH_THROTTLE
-              ? 'Supabase respondió 429 al leer la sesión. Esperá unos segundos y reintentá; en local no guardamos bloqueo largo.'
-              : 'Supabase respondió con límite temporal (429). Podés reintentar con Google en unos minutos o usá email y contraseña.'
-          );
+            MUCHOS_INTENTOS);
           return;
         }
 
@@ -272,7 +277,7 @@ function LoginPageContent() {
         
         if (isRateLimit) {
           throw new Error(
-            'Se alcanzó el límite de intentos de autenticación. Por favor, espera unos minutos antes de intentar nuevamente.'
+            'rate limit'
           );
         }
         throw error;
@@ -282,14 +287,10 @@ function LoginPageContent() {
         throw new Error('No se pudo crear la sesión');
       }
 
-      router.replace(redirectTarget as Route);
+      router.replace(destinoPara(data.session.user));
     } catch (error) {
       console.error('[EMAIL_PASSWORD_LOGIN_ERROR]', error);
-      setStatusMessage(
-        error instanceof Error
-          ? error.message
-          : 'Credenciales inválidas. Intenta nuevamente.'
-      );
+      setStatusMessage(mensajeDeAuth(error, 'No pudimos ingresar. Probá de nuevo.'));
       setIsLoading(false);
     }
   }
@@ -315,7 +316,6 @@ function LoginPageContent() {
       redirectUrl.searchParams.set('redirect', redirectTarget);
 
       const redirectToUrl = redirectUrl.toString();
-      console.log('[GOOGLE_LOGIN] Redirect URL:', redirectToUrl);
 
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
@@ -344,16 +344,11 @@ function LoginPageContent() {
           localStorage.setItem('supabase_rate_limit_until', rateLimitUntil.toString());
         }
         setStatusMessage(
-          RELAX_CLIENT_AUTH_THROTTLE
-            ? 'Supabase respondió 429 al iniciar Google. Esperá unos segundos y reintentá.'
-            : 'Se alcanzó el límite de velocidad de Supabase (429). Esperá 1 minuto y reintentá con Google, o usá email y contraseña.'
-        );
+          MUCHOS_INTENTOS);
         setGoogleError(null);
       } else {
         setGoogleError(
-          error instanceof Error
-            ? error.message
-            : 'No fue posible iniciar sesion con Google. Intenta nuevamente.'
+          mensajeDeAuth(error, 'No se pudo ingresar con Google. Probá de nuevo.')
         );
       }
       setIsGoogleLoading(false);
@@ -366,7 +361,7 @@ function LoginPageContent() {
       <div className="flex w-full max-w-6xl flex-col items-center justify-center gap-16 md:flex-row">
         {/* Columna izquierda: Formulario */}
         <div className="flex w-full max-w-md items-center justify-center">
-          <Card className="w-full rounded-lg border border-gray-200 bg-white p-10 shadow-sm">
+          <Card className="w-full rounded-lg border border-gray-200 bg-white p-6 shadow-sm sm:p-10">
             <CardContent className="space-y-6 p-0">
               <div className="space-y-2 text-center">
                 <h1 className="text-2xl font-semibold text-[#002E5D]">
@@ -398,10 +393,11 @@ function LoginPageContent() {
 
               <form onSubmit={handleEmailPasswordLogin} className="space-y-5">
                 <div className="space-y-2">
+                  <label htmlFor="email" className="text-sm font-medium text-gray-700">Correo electrónico</label>
                   <Input
                     id="email"
                     type="email"
-                    placeholder="Correo electrónico"
+                    autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     required
@@ -411,10 +407,16 @@ function LoginPageContent() {
                 </div>
 
                 <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="password" className="text-sm font-medium text-gray-700">Contraseña</label>
+                    <Link href={'/auth/recuperar' as Route} className="text-sm font-medium text-[#002E5D] hover:underline">
+                      Olvidé mi contraseña
+                    </Link>
+                  </div>
                   <Input
                     id="password"
                     type="password"
-                    placeholder="Contraseña"
+                    autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
@@ -471,35 +473,10 @@ function LoginPageContent() {
                 {isGoogleLoading ? 'Conectando…' : 'Ingresar con Google'}
               </Button>
 
-              <p className="text-center text-xs text-gray-500">
-                <button
-                  type="button"
-                  className="font-medium text-[#002E5D] underline-offset-2 hover:underline"
-                  onClick={() => {
-                    if (typeof window !== 'undefined') {
-                      localStorage.removeItem('supabase_rate_limit_until');
-                      try {
-                        const toRemove: string[] = [];
-                        for (let i = 0; i < sessionStorage.length; i++) {
-                          const k = sessionStorage.key(i);
-                          if (k?.startsWith('grows_pkce:')) toRemove.push(k);
-                        }
-                        toRemove.forEach((k) => sessionStorage.removeItem(k));
-                      } catch {
-                        // ignore
-                      }
-                    }
-                    setStatusMessage(null);
-                  }}
-                >
-                  Quitar aviso de límite en este navegador
-                </button>
-              </p>
-
               <div className="pt-4 text-center text-sm text-gray-600">
                 <span className="text-gray-500">¿No tenés cuenta? </span>
                 <Link
-                  href="/auth/register"
+                  href={registerHref as Route}
                   className="font-medium text-[#002E5D] transition-colors hover:underline"
                 >
                   Registrate

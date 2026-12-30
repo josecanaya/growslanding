@@ -5,6 +5,7 @@ import { createServiceSupabaseClient } from '@/lib/supabase-server';
 import type { Database } from '@/lib/types/supabase.gen';
 import { obraSchema } from '@/lib/schemas/obras';
 import { listAccessibleOrgIds } from '@/lib/orgs';
+import { esResponsableDeOrg, respuestaSinAcceso } from '@/lib/obra-access';
 import { buildObraInsertRow, stripMissingColumnFromInsert } from '@/lib/obras/obraInsertPayload';
 
 const OBRA_INSERT_SELECT =
@@ -321,146 +322,10 @@ export async function POST(request: Request) {
         );
       }
 
-      // Verificar el rol del usuario desde los metadatos de Supabase
-      const userRoleFromMeta = user.app_metadata?.role || user.user_metadata?.role;
-      const normalizedRole = userRoleFromMeta?.toUpperCase();
-      
-      console.log('[POST_OBRAS] Rol del usuario desde metadatos:', normalizedRole, {
-        app_metadata: user.app_metadata,
-        user_metadata: user.user_metadata,
-      });
-
-      let isAuthorized = false;
-      let userRole: 'owner' | 'leader' | null = null;
-
-      if (normalizedRole === 'CLIENTE_TECNICO' || normalizedRole === 'CLIENTE') {
-        /**
-         * El rol de metadatos NO alcanza para autorizar: `user_metadata` lo puede
-         * escribir el propio usuario (`supabase.auth.updateUser`). Exigimos además
-         * pertenencia real a la organización, con el mismo criterio que usa
-         * `GET /api/obras` (dueño, socio vinculado o líder invitado).
-         */
-        const allowedOrgIds = await listAccessibleOrgIds(supabase, user.id, user.email);
-        if (allowedOrgIds.includes(org_id)) {
-          console.log('[POST_OBRAS] Rol CLIENTE_TECNICO + pertenencia verificada, permitiendo creación');
-          isAuthorized = true;
-          userRole = 'owner';
-        } else if (user.id) {
-          // Si no existe, verificar si el usuario es owner
-          const { data: ownerOrg } = await supabase
-            .from('organizations')
-            .select('id')
-            .eq('id', org_id)
-            .eq('user_id', user.id)
-            .maybeSingle();
-
-          if (ownerOrg) {
-            console.log('[POST_OBRAS] Usuario es CLIENTE_TECNICO y owner de la organización');
-            isAuthorized = true;
-            userRole = 'owner';
-          } else {
-            console.warn('[POST_OBRAS] Usuario es CLIENTE_TECNICO pero no es owner de la organización especificada');
-          }
-        }
-      }
-
-      // Si no está autorizado, intentar con resolveOrgContext
-      if (!isAuthorized) {
-        try {
-          const { resolveOrgContext } = await import('@/lib/orgs');
-          const { org, role } = await resolveOrgContext(
-            user.id,
-            user.user_metadata?.full_name ?? user.email ?? 'Organización',
-            user.email
-          );
-
-          // Verificar que la organización del usuario coincide con la organización de la obra
-          if (org.id === org_id) {
-            userRole = role;
-            if (role === 'owner' || role === 'leader') {
-              console.log(`[POST_OBRAS] Usuario es ${role} de la organización (via resolveOrgContext)`);
-              isAuthorized = true;
-            }
-          }
-        } catch (resolveError) {
-          console.warn('[POST_OBRAS] Error en resolveOrgContext, intentando verificación manual:', resolveError);
-          // Continuar con verificación manual si resolveOrgContext falla
-        }
-      }
-
-      // Si resolveOrgContext no funcionó o no encontró el rol, intentar verificación manual
-      if (!isAuthorized) {
-        // Verificar si el usuario es owner (si existe tabla orgs con owner_user_id)
-        if (user.id) {
-          const { data: ownerOrg } = await supabase
-            .from('organizations')
-            .select('id')
-            .eq('id', org_id)
-            .eq('user_id', user.id)
-            .maybeSingle();
-
-          if (ownerOrg) {
-            console.log('[POST_OBRAS] Usuario es owner de la organización (verificación manual)');
-            isAuthorized = true;
-            userRole = 'owner';
-          }
-        }
-
-        // Verificar si el usuario es líder (via leader_invites)
-        if (!isAuthorized && user.email) {
-          const { data: leaderInvite } = await supabase
-            .from('leader_invites' as any)
-            .select('id, org_id')
-            .eq('org_id', org_id)
-            .eq('email', user.email)
-            .eq('status', 'accepted')
-            .maybeSingle();
-
-          if (leaderInvite) {
-            console.log('[POST_OBRAS] Usuario es líder de la organización (verificación manual)');
-            isAuthorized = true;
-            userRole = 'leader';
-          }
-        }
-      }
-
-      // Si aún no está autorizado, verificar si hay socios en la organización
-      // Si no hay socios, permitir crear (primera vez o organización nueva)
-      if (!isAuthorized) {
-        const { count: sociosCount, error: countError } = await supabase
-          .from('socios')
-          .select('*', { count: 'exact', head: true })
-          .eq('org_id', org_id);
-
-        if (!countError && sociosCount === 0) {
-          console.log('[POST_OBRAS] No hay socios en la organización, permitiendo creación (primera vez)');
-          isAuthorized = true;
-        } else if (countError) {
-          // Si no podemos contar socios pero la organización existe, permitir (modo desarrollo)
-          console.warn('[POST_OBRAS] Error contando socios, pero organización existe. Permitiendo creación.');
-          isAuthorized = true;
-        }
-      }
-
-      // Si aún no está autorizado pero la organización existe y el usuario es CLIENTE_TECNICO,
-      // permitir crear obras (el cliente técnico puede crear obras en cualquier organización)
-      if (!isAuthorized && orgExists && (normalizedRole === 'CLIENTE_TECNICO' || normalizedRole === 'CLIENTE')) {
-        console.log('[POST_OBRAS] Usuario es CLIENTE_TECNICO y la organización existe, permitiendo creación (fallback)');
-        isAuthorized = true;
-        userRole = 'owner';
-      }
-
-      if (!isAuthorized) {
-        console.log('[POST_OBRAS] Usuario no autorizado', {
-          userId: user.id,
-          userEmail: user.email,
-          orgId: org_id,
-          userRole,
-          normalizedRole,
-          orgExists: !!orgExists,
-        });
+      // Solo el dueño o un líder aceptado crea obras. El rol de la cuenta no alcanza.
+      if (!(await esResponsableDeOrg(supabase as any, user, org_id))) {
         return NextResponse.json(
-          { error: `No autorizado para esta organización. Tu email (${user.email}) no está registrado en esta organización. Por favor, solicita acceso a la organización primero o asegúrate de estar registrado como socio.` },
+          { error: 'No tenés permiso para crear obras en esta organización.' },
           { status: 403 }
         );
       }
@@ -548,6 +413,8 @@ export async function POST(request: Request) {
       console.log('[POST_OBRAS] Obra creada exitosamente:', data?.id);
       return NextResponse.json({ ok: true, obra: data }, { status: 201 });
     } catch (error) {
+      const sinAcceso = respuestaSinAcceso(error);
+      if (sinAcceso) return sinAcceso;
       console.error('[POST_OBRAS_ERROR] Error interno:', error);
       console.error('[POST_OBRAS_ERROR] Stack:', error instanceof Error ? error.stack : 'No stack');
       // Asegurar que siempre devolvemos JSON, incluso en caso de error inesperado
@@ -648,6 +515,13 @@ export async function PATCH(request: Request) {
       );
     }
 
+    if (!(await esResponsableDeOrg(supabase as any, user, existingObra.org_id))) {
+      return NextResponse.json(
+        { success: false, message: 'Solo el dueño o un líder puede modificar esta obra.' },
+        { status: 403 }
+      );
+    }
+
     // Preparar datos de actualización
     const updateData: Record<string, unknown> = {};
     if (name !== undefined) updateData.name = name;
@@ -690,6 +564,8 @@ export async function PATCH(request: Request) {
       { status: 200 }
     );
   } catch (error) {
+    const sinAcceso = respuestaSinAcceso(error);
+    if (sinAcceso) return sinAcceso;
     console.error('Error en PATCH /api/obras:', error);
     return NextResponse.json(
       {
@@ -758,6 +634,13 @@ export async function DELETE(request: Request) {
       );
     }
 
+    if (!(await esResponsableDeOrg(supabase as any, user, existingObra.org_id))) {
+      return NextResponse.json(
+        { success: false, message: 'Solo el dueño o un líder puede modificar esta obra.' },
+        { status: 403 }
+      );
+    }
+
     const { error: deleteError } = await supabaseAny
       .from('obras')
       .delete()
@@ -781,6 +664,8 @@ export async function DELETE(request: Request) {
       { status: 200 }
     );
   } catch (error) {
+    const sinAcceso = respuestaSinAcceso(error);
+    if (sinAcceso) return sinAcceso;
     console.error('Error en DELETE /api/obras:', error);
     return NextResponse.json(
       {

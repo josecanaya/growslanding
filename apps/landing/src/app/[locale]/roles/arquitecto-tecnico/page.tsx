@@ -1,5 +1,6 @@
 'use client';
 
+import { APP_WEB_URLS } from '@/lib/config';
 import { Navigation } from '@/components/navigation/Navigation';
 import { ArrowLeft, ArrowDown, Compass, Building, BarChart3, Workflow, Database, Zap, TrendingUp, CheckCircle, Shield, Globe, LogIn, UserPlus, FileText, Target, Layers, Sparkles, ClipboardList, CheckSquare, Users, Bell, Calendar, CheckCircle2, Clock, Award, MessageSquare, HardHat, User, Building2, Mail, Phone, MapPin } from 'lucide-react';
 import Link from 'next/link';
@@ -275,10 +276,10 @@ export default function ArquitectoTecnicoPage() {
 
                  {/* CTA */}
                  <div className="pt-6 border-t border-gray-200">
-                   <button className="px-8 py-4 bg-amber-500 text-gray-900 font-semibold rounded-lg hover:bg-amber-600 transition-colors inline-flex items-center gap-3 text-lg">
-                     Explorar módulo completo
+                   <a href={APP_WEB_URLS.register()} className="px-8 py-4 bg-amber-500 text-gray-900 font-semibold rounded-lg hover:bg-amber-600 transition-colors inline-flex items-center gap-3 text-lg">
+                     Crear mi cuenta
                      <ArrowDown className="w-5 h-5 rotate-[-90deg]" />
-                   </button>
+                   </a>
                  </div>
                </div>
              </div>
@@ -395,14 +396,6 @@ export default function ArquitectoTecnicoPage() {
             <p className="text-white/60 text-sm">
               © 2024 GROWS. Todos los derechos reservados.
             </p>
-            <div className="flex space-x-6 mt-4 md:mt-0">
-              <Link href="#" className="text-white/60 hover:text-yellow-400 transition-colors text-sm">
-                Política de Privacidad
-              </Link>
-              <Link href="#" className="text-white/60 hover:text-yellow-400 transition-colors text-sm">
-                Términos de Servicio
-              </Link>
-            </div>
           </div>
         </div>
       </footer>

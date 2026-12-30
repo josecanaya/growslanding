@@ -1,5 +1,6 @@
 'use client';
 
+import { APP_WEB_URLS } from '@/lib/config';
 import GrowsReputationSystem from '@/components/GrowsReputationSystem';
 import { Navigation } from '@/components/navigation/Navigation';
 import { Footer } from '@/components/footer/Footer';
@@ -34,8 +35,8 @@ export default function SocioConstructorPage() {
     },
     {
       id: "reputacion",
-      title: "Sistema de reputación",
-      description: "Escalado progresivo de niveles basado en horas validadas, desempeño técnico y evaluaciones positivas por parte del Cliente Técnico.",
+      title: "Tu historial",
+      description: "Los trabajos que te certifica un estudio quedan en tu perfil, con el cumplimiento de plazo cuando hay fechas cargadas.",
       icon: Star,
     },
     {
@@ -72,13 +73,13 @@ export default function SocioConstructorPage() {
           </h2>
           
           <p className="text-2xl text-white/90 mb-8 font-light drop-shadow-md">
-            Ejecuta tareas, documenta avances y crece con reputación dentro de GROWS.
+            Ejecuta tareas, documenta avances y suma trabajos certificados en GROWS.
           </p>
 
           <div className="max-w-4xl mx-auto mb-12">
             <p className="text-lg text-white/80 leading-relaxed drop-shadow-md">
               El Socio Constructor es el rol operativo dentro del ecosistema GROWS. Ejecuta tareas en obra, 
-              documenta avances y mantiene su reputación profesional dentro de la plataforma.
+              documenta avances y guarda su historial de trabajos certificados.
             </p>
           </div>
 
@@ -187,10 +188,10 @@ export default function SocioConstructorPage() {
                 </p>
 
                 <div className="mt-auto pt-8">
-                  <button className="px-8 py-4 bg-amber-500 text-gray-900 font-semibold rounded-lg hover:bg-amber-600 transition-colors inline-flex items-center gap-3 text-lg">
-                    Explorar funcionalidad completa
+                  <a href={APP_WEB_URLS.register()} className="px-8 py-4 bg-amber-500 text-gray-900 font-semibold rounded-lg hover:bg-amber-600 transition-colors inline-flex items-center gap-3 text-lg">
+                    Crear mi cuenta
                     <ArrowDown className="w-5 h-5 rotate-[-90deg]" />
-                  </button>
+                  </a>
                 </div>
               </div>
             </div>

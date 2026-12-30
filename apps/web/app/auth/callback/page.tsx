@@ -106,6 +106,7 @@ function CallbackPageContent() {
   const oauthCodeRef = useRef<string | null>(null);
   const callbackRedirectRef = useRef<string | null>(null);
   const callbackRoleRef = useRef<string | null>(null);
+  const linkErrorRef = useRef(false);
 
   const hasRunRef = useRef(false);
   const isProcessingRef = useRef(false);
@@ -141,6 +142,8 @@ function CallbackPageContent() {
     oauthCodeRef.current = code || null;
 
     callbackRoleRef.current = url.searchParams.get("role");
+    // Enlace de correo vencido o ya usado: Supabase lo informa en la URL.
+    linkErrorRef.current = url.searchParams.has("error") || /[#&]error=/.test(url.hash);
     callbackRedirectRef.current = sanitizeRedirect(
       url.searchParams.get("redirect"),
     );
@@ -182,6 +185,10 @@ function CallbackPageContent() {
       isProcessingRef.current = true;
       try {
         const redirectTarget = callbackRedirectRef.current;
+        if (linkErrorRef.current) {
+          router.replace("/auth/login?error=link_expired" as Route);
+          return;
+        }
         const rawCode = oauthCodeRef.current;
         const code = rawCode?.trim() ? rawCode.trim() : "";
 
@@ -507,54 +514,9 @@ function CallbackPageContent() {
           }
         }
 
-        // Si no tiene rol, verificar si es un socio invitado (Google Auth)
+        // Cuenta nueva: elige qué quiere hacer. Si la invitaron como contratista, al elegir
+        // ese perfil se vincula sola con su ficha (activateProfile compara el correo confirmado).
         if (!role) {
-          // Buscar socio por email o teléfono
-          const userEmail = sessionUser.email;
-          const userPhone = (sessionUser.user_metadata as Record<string, unknown> | undefined)?.telefono as string | undefined;
-
-          if (userEmail || userPhone) {
-            try {
-              // Llamar al endpoint del servidor para vincular socio
-              const response = await fetch('/api/auth/vincular-socio', {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                  userId: sessionUser.id,
-                  email: userEmail,
-                  telefono: userPhone,
-                }),
-              });
-
-              const result = await response.json();
-
-              if (result.success) {
-                console.log('[OAUTH_CALLBACK] Socio vinculado correctamente');
-                // Redirigir al panel del socio
-                router.replace(((redirectTarget === '/inversores' || redirectTarget?.startsWith('/inversores?')) ? redirectTarget : '/panel') as Route);
-                return;
-              } else {
-                if ((redirectTarget === '/inversores' || redirectTarget?.startsWith('/inversores?'))) {
-                  router.replace(redirectTarget as Route);
-                  return;
-                }
-                // No es un socio invitado, mostrar mensaje
-                router.replace(
-                  `/auth/login?error=${encodeURIComponent(
-                    result.error || 'No estás invitado. Pedile a tu arquitecto que te registre.'
-                  )}` as Route
-                );
-                return;
-              }
-            } catch (err) {
-              console.error('[OAUTH_CALLBACK] Error al buscar socio:', err);
-              // Continuar con flujo normal de selección de rol
-            }
-          }
-
-          // Si no es socio, mostrar selección de rol
           const selectionPath = redirectTarget
             ? `/auth/select-role?redirect=${encodeURIComponent(redirectTarget)}`
             : "/auth/select-role";
@@ -599,9 +561,7 @@ function CallbackPageContent() {
           Verificando sesión segura…
         </p>
         <p className="mt-2 text-sm text-gray-600">
-          {RELAX_CLIENT_AUTH_THROTTLE
-            ? "Si Supabase devuelve 429, esperá unos segundos y reintentá desde el login (sin bloqueo largo en este entorno)."
-            : "Si ves un error de límite de velocidad, espera 10-15 minutos antes de intentar nuevamente."}
+          Esto tarda unos segundos.
         </p>
       </div>
     </div>

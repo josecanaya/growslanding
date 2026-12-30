@@ -1,125 +1,108 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServiceSupabaseClient } from '@/lib/supabase-server';
+import {
+  elegirIdentidad, esResponsableDeOrg, esUuid, identidadesDeSesion, ObraAccessError, respuestaSinAcceso,
+} from '@/lib/obra-access';
+import { socioEsContactoDeOrg } from '@/lib/socios/agenda-access';
 
-const REQUIRED_FIELDS = ['org_id', 'remitente_id', 'destinatario_id', 'contenido'] as const;
+const MAX_MENSAJE = 4000;
+
+/**
+ * En `mensajes` el estudio figura con el id de la organización o el de la cuenta,
+ * y el contratista con el id de su ficha.
+ */
+async function identidadEnOrg(orgId: string | null, pedida: string | null) {
+  const sesion = await identidadesDeSesion();
+  if (!esUuid(orgId)) throw new ObraAccessError(400, 'Falta la organización.');
+  const responsable = await esResponsableDeOrg(sesion.supabase, sesion.user, orgId);
+  const socioIds: string[] = [];
+  for (const id of sesion.socioIds) {
+    if (await socioEsContactoDeOrg(sesion.supabase, id, orgId)) socioIds.push(id);
+  }
+  const propias = [...(responsable ? [orgId, sesion.user.id] : []), ...socioIds];
+  if (!propias.length) throw new ObraAccessError(403, 'No tenés acceso a los mensajes de esta organización.');
+  const actor = elegirIdentidad(pedida, propias) ?? propias[0];
+  return { supabase: sesion.supabase as any, orgId, actor, esSocio: socioIds.includes(actor) };
+}
+
+async function requireObraDeOrg(supabase: any, obraId: string, orgId: string) {
+  const { data, error } = await supabase.from('obras').select('id').eq('id', obraId).eq('org_id', orgId).maybeSingle();
+  if (error) throw new ObraAccessError(503, 'No se pudo comprobar la obra.');
+  if (!data) throw new ObraAccessError(403, 'Esa obra no es de esta organización.');
+}
+
+function falla(donde: string, error: unknown) {
+  const sinAcceso = respuestaSinAcceso(error);
+  if (sinAcceso) return sinAcceso;
+  console.error(donde, error);
+  return NextResponse.json({ success: false, error: 'No se pudieron procesar los mensajes. Probá de nuevo.' }, { status: 500 });
+}
 
 export async function GET(request: NextRequest) {
   try {
-    const supabase = createServiceSupabaseClient();
-    const supabaseAny = supabase as any;
-    const orgId = request.headers.get('x-organizacion-id') ?? request.nextUrl.searchParams.get('org_id');
-    const usuarioId =
-      request.headers.get('x-usuario-id') ??
-      request.nextUrl.searchParams.get('usuario_id') ??
-      request.nextUrl.searchParams.get('socio_id') ??
-      request.nextUrl.searchParams.get('cliente_id');
-    const obraId = request.nextUrl.searchParams.get('obra_id');
-    const destinatarioId = request.nextUrl.searchParams.get('destinatario_id');
-
-    if (!orgId || !usuarioId) {
-      return NextResponse.json(
-        { success: false, error: 'Faltan org_id o usuario_id' },
-        { status: 400 },
-      );
+    const params = request.nextUrl.searchParams;
+    const { supabase, orgId, actor, esSocio } = await identidadEnOrg(
+      request.headers.get('x-organizacion-id') ?? params.get('org_id'),
+      request.headers.get('x-usuario-id') ?? params.get('usuario_id') ?? params.get('socio_id') ?? params.get('cliente_id'),
+    );
+    const obraId = params.get('obra_id');
+    const destinatarioId = params.get('destinatario_id');
+    if ((obraId && !esUuid(obraId)) || (destinatarioId && !esUuid(destinatarioId))) {
+      throw new ObraAccessError(400, 'La conversación no es válida.');
     }
 
-    // Construir el query de búsqueda
-    // Si hay obra_id y destinatario_id, filtrar por esos campos (chat específico)
-    // Si no, buscar todos los mensajes del usuario en la organización
-    
-    let query = supabaseAny
-      .from('mensajes')
-      .select('*')
-      .eq('org_id', orgId);
-    
-    // Si hay obra_id, filtrar por obra
-    if (obraId) {
-      query = query.eq('obra_id', obraId);
-    }
-
-    // Si hay destinatario_id, filtrar conversación específica
+    let query = supabase.from('mensajes').select('*').eq('org_id', orgId);
+    if (obraId) query = query.eq('obra_id', obraId);
     if (destinatarioId) {
-      // Buscar mensajes donde:
-      // - (remitente_id = usuarioId AND destinatario_id = destinatarioId) OR
-      // - (remitente_id = destinatarioId AND destinatario_id = usuarioId)
       query = query.or(
-        `and(remitente_id.eq.${usuarioId},destinatario_id.eq.${destinatarioId}),and(remitente_id.eq.${destinatarioId},destinatario_id.eq.${usuarioId})`
+        `and(remitente_id.eq.${actor},destinatario_id.eq.${destinatarioId}),and(remitente_id.eq.${destinatarioId},destinatario_id.eq.${actor})`,
       );
     } else {
-      // Buscar todos los mensajes donde el usuario participa
-      if (usuarioId !== orgId) {
-        query = query.or(
-          `remitente_id.eq.${usuarioId},destinatario_id.eq.${usuarioId},destinatario_id.eq.${orgId}`
-        );
-      } else {
-        query = query.or(`remitente_id.eq.${usuarioId},destinatario_id.eq.${usuarioId}`);
-      }
+      const partes = [`remitente_id.eq.${actor}`, `destinatario_id.eq.${actor}`];
+      // Lo dirigido al estudio lo ve el estudio, no los demás contratistas.
+      if (!esSocio && actor !== orgId) partes.push(`destinatario_id.eq.${orgId}`);
+      query = query.or(partes.join(','));
     }
-    
-    query = query.order('created_at', { ascending: true });
-
-    const { data, error } = await query;
-
-    if (error) {
-      console.error('[GET /api/mensajes] Error:', error);
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
-    }
-
+    const { data, error } = await query.order('created_at', { ascending: true });
+    if (error) throw error;
     return NextResponse.json({ success: true, data: data ?? [] });
-  } catch (error: any) {
-    console.error('[GET /api/mensajes] Excepción:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message ?? 'Error interno' },
-      { status: 500 },
-    );
+  } catch (error) {
+    return falla('[GET /api/mensajes]', error);
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
-    const supabase = createServiceSupabaseClient();
-    const supabaseAny = supabase as any;
-    const body = await request.json();
-
-    // Validar campos requeridos
-    const missing = REQUIRED_FIELDS.filter((field) => !body[field] || typeof body[field] !== 'string');
-    if (missing.length > 0) {
-      return NextResponse.json(
-        { success: false, error: `Faltan campos: ${missing.join(', ')}` },
-        { status: 400 },
-      );
-    }
-
-    const payload: Record<string, any> = {
-      org_id: body.org_id,
-      remitente_id: body.remitente_id,
-      destinatario_id: body.destinatario_id,
-      contenido: body.contenido ?? body.mensaje ?? '',
-      tipo: body.tipo ?? 'chat',
-      leido: body.leido ?? false,
-      remitente_tipo: body.remitente_tipo ?? null,
-      destinatario_tipo: body.destinatario_tipo ?? null,
-    };
-    
-    // Agregar obra_id si existe en el body
+    const body = await request.json().catch(() => ({}));
+    const { supabase, orgId, actor, esSocio } = await identidadEnOrg(body?.org_id ?? null, body?.remitente_id ?? null);
+    const contenido = typeof body.contenido === 'string' ? body.contenido.trim() : '';
+    if (!contenido) throw new ObraAccessError(400, 'Escribí un mensaje.');
+    if (contenido.length > MAX_MENSAJE) throw new ObraAccessError(400, 'El mensaje es demasiado largo.');
+    if (!esUuid(body.destinatario_id)) throw new ObraAccessError(400, 'Elegí a quién escribirle.');
     if (body.obra_id) {
-      payload.obra_id = body.obra_id;
+      if (!esUuid(body.obra_id)) throw new ObraAccessError(400, 'La obra no es válida.');
+      await requireObraDeOrg(supabase, body.obra_id, orgId);
     }
 
-    const { data, error } = await supabaseAny.from('mensajes').insert([payload]).select();
-
-    if (error) {
-      console.error('[POST /api/mensajes] Error:', error);
-      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    const { data: org } = await supabase.from('organizations').select('user_id').eq('id', orgId).maybeSingle();
+    const alEstudio = body.destinatario_id === orgId || body.destinatario_id === org?.user_id;
+    if (!alEstudio && (esSocio || !(await socioEsContactoDeOrg(supabase, body.destinatario_id, orgId)))) {
+      throw new ObraAccessError(403, 'No podés escribirle a esa persona desde esta organización.');
     }
 
+    const { data, error } = await supabase.from('mensajes').insert([{
+      org_id: orgId,
+      remitente_id: actor,
+      remitente_tipo: esSocio ? 'socio' : 'cliente',
+      destinatario_id: body.destinatario_id,
+      destinatario_tipo: alEstudio ? 'cliente' : 'socio',
+      contenido,
+      tipo: body.tipo === 'presupuesto' ? 'presupuesto' : 'chat',
+      leido: false,
+      ...(body.obra_id ? { obra_id: body.obra_id } : {}),
+    }]).select();
+    if (error) throw error;
     return NextResponse.json({ success: true, data });
-  } catch (error: any) {
-    console.error('[POST /api/mensajes] Excepción:', error);
-    return NextResponse.json(
-      { success: false, error: error?.message ?? 'Error interno' },
-      { status: 500 },
-    );
+  } catch (error) {
+    return falla('[POST /api/mensajes]', error);
   }
 }
-

@@ -94,6 +94,17 @@ function optionalClientNodeUuid(clientId: string | undefined): string | null {
   }
 }
 
+const COMPUTO_KEYS = ['codigo', 'cantidad', 'unidad', 'precioUnitario', 'pagado'] as const;
+
+function readComputo(meta: Record<string, unknown>): Partial<CanvasNode> {
+  const out: Partial<CanvasNode> = {};
+  for (const key of ['codigo', 'unidad'] as const) if (typeof meta[key] === 'string') out[key] = meta[key] as string;
+  for (const key of ['cantidad', 'precioUnitario', 'pagado'] as const) {
+    if (typeof meta[key] === 'number' && Number.isFinite(meta[key])) out[key] = meta[key] as number;
+  }
+  return out;
+}
+
 function readProyectoVivoFieldsFromRow(row: DbNodeRow): Pick<
   CanvasNode,
   | 'transformKind'
@@ -247,6 +258,8 @@ export function persistedToSupabaseRows(
       socioLabel: n.socioLabel,
     };
     if (n.orquestador) meta.orquestador = n.orquestador;
+    // La base mezcla la metadata: para vaciar un dato hay que mandarlo en null.
+    for (const key of COMPUTO_KEYS) if (n[key] !== undefined) meta[key] = n[key];
 
     const projectUid =
       n.importSourceUid != null ? String(n.importSourceUid) : null;
@@ -402,6 +415,8 @@ export function supabaseRowsToPersisted(input: {
       if (row.status) base.estadoTarea = row.status as CanvasNode['estadoTarea'];
       if (row.planned_duration_days != null) base.duracionDias = Number(row.planned_duration_days);
       base.esCritica = row.is_critical;
+      if (row.progress != null) base.avancePct = Number(row.progress);
+      Object.assign(base, readComputo(meta));
       base.checklist = checklistByTask.get(base.id) ?? [];
       if (row.budget_group_id) {
         base.budgetGroupId = toClientBudgetGroupId(row.budget_group_id);

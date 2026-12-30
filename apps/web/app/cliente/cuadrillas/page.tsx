@@ -112,9 +112,6 @@ export default function CuadrillasPage() {
               nombre={c.nombre || c.email || 'Sin nombre'}
               especialidad={especialidad(c.rol, c.contacto)}
               disponibilidad={mapDisponibilidad(c.estado, c.rol)}
-              score={0}
-              obrasSimultaneas={0}
-              nota="Calificación y obras en paralelo: integrar cuando tengas métricas en la base."
             />
           ))}
         </div>

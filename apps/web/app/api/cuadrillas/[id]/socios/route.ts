@@ -1,11 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServiceSupabaseClient } from '@/lib/supabase-server';
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs';
-import { cookies } from 'next/headers';
 import { z } from 'zod';
-import type { Database } from '@/lib/types/supabase.gen';
+import { esResponsableDeOrg, esUuid, ObraAccessError, requireSesion, respuestaSinAcceso } from '@/lib/obra-access';
 
 export const runtime = 'nodejs';
+
+/** La organización sale de la cuadrilla guardada; el permiso, de la sesión. */
+async function requireCuadrilla(cuadrillaId: string) {
+  const { user, supabase } = await requireSesion();
+  if (!esUuid(cuadrillaId)) throw new ObraAccessError(400, 'Cuadrilla inválida.');
+  const { data: cuadrilla, error } = await (supabase as any)
+    .from('cuadrillas').select('id, org_id').eq('id', cuadrillaId).maybeSingle();
+  if (error) throw new ObraAccessError(503, 'No se pudo comprobar la cuadrilla.');
+  if (!cuadrilla) throw new ObraAccessError(404, 'Cuadrilla no encontrada.');
+  if (!cuadrilla.org_id || !(await esResponsableDeOrg(supabase, user, cuadrilla.org_id))) {
+    throw new ObraAccessError(403, 'No tenés permiso sobre esta cuadrilla.');
+  }
+  return { supabase: supabase as any, organizacionId: cuadrilla.org_id as string };
+}
 
 // GET: Listar socios de una cuadrilla
 export async function GET(
@@ -14,31 +25,8 @@ export async function GET(
 ) {
   try {
     const { id: cuadrillaId } = await params;
-    const organizacionId = request.headers.get('x-organizacion-id');
 
-    if (!organizacionId) {
-      return NextResponse.json(
-        { success: false, error: 'Organización requerida' },
-        { status: 400 }
-      );
-    }
-
-    const supabase = createServiceSupabaseClient() as any;
-
-    // Verificar que la cuadrilla existe y pertenece a la organización
-    const { data: cuadrilla, error: cuadrillaError } = await supabase
-      .from('cuadrillas')
-      .select('id, org_id')
-      .eq('id', cuadrillaId)
-      .eq('org_id', organizacionId)
-      .single();
-
-    if (cuadrillaError || !cuadrilla) {
-      return NextResponse.json(
-        { success: false, error: 'Cuadrilla no encontrada' },
-        { status: 404 }
-      );
-    }
+    const { supabase, organizacionId } = await requireCuadrilla(cuadrillaId);
 
     // Obtener socios de la cuadrilla con sus datos completos
     const { data: relaciones, error: relacionesError } = await supabase
@@ -87,6 +75,8 @@ export async function GET(
       },
     });
   } catch (error) {
+    const sinAcceso = respuestaSinAcceso(error);
+    if (sinAcceso) return sinAcceso;
     console.error('[ERROR_CUADRILLA_SOCIOS_GET]', error);
     return NextResponse.json(
       {
@@ -105,14 +95,6 @@ export async function POST(
 ) {
   try {
     const { id: cuadrillaId } = await params;
-    const organizacionId = request.headers.get('x-organizacion-id');
-
-    if (!organizacionId) {
-      return NextResponse.json(
-        { success: false, error: 'Organización requerida' },
-        { status: 400 }
-      );
-    }
 
     const body = await request.json();
     const schema = z.object({
@@ -122,22 +104,7 @@ export async function POST(
 
     const { socio_id, rol } = schema.parse(body);
 
-    const supabase = createServiceSupabaseClient() as any;
-
-    // Verificar que la cuadrilla existe y pertenece a la organización
-    const { data: cuadrilla, error: cuadrillaError } = await supabase
-      .from('cuadrillas')
-      .select('id, org_id')
-      .eq('id', cuadrillaId)
-      .eq('org_id', organizacionId)
-      .single();
-
-    if (cuadrillaError || !cuadrilla) {
-      return NextResponse.json(
-        { success: false, error: 'Cuadrilla no encontrada' },
-        { status: 404 }
-      );
-    }
+    const { supabase, organizacionId } = await requireCuadrilla(cuadrillaId);
 
     // Verificar que el socio existe y pertenece a la organización
     const { data: socio, error: socioError } = await supabase
@@ -247,12 +214,6 @@ export async function POST(
       }
     }
 
-    console.log('[CUADRILLA_SOCIOS_POST] Socio agregado:', {
-      cuadrilla_id: cuadrillaId,
-      socio_id,
-      rol,
-      socio_nombre: socio.nombre,
-    });
 
     return NextResponse.json({
       success: true,
@@ -260,6 +221,8 @@ export async function POST(
       message: `Socio ${socio.nombre} agregado a la cuadrilla como ${rol}`,
     }, { status: 201 });
   } catch (error) {
+    const sinAcceso = respuestaSinAcceso(error);
+    if (sinAcceso) return sinAcceso;
     console.error('[ERROR_CUADRILLA_SOCIOS_POST]', error);
     
     if (error instanceof z.ZodError) {
@@ -288,7 +251,6 @@ export async function DELETE(
     const { id: cuadrillaId } = await params;
     const { searchParams } = new URL(request.url);
     const socio_id = searchParams.get('socio_id');
-    const organizacionId = request.headers.get('x-organizacion-id');
 
     if (!socio_id) {
       return NextResponse.json(
@@ -297,29 +259,7 @@ export async function DELETE(
       );
     }
 
-    if (!organizacionId) {
-      return NextResponse.json(
-        { success: false, error: 'Organización requerida' },
-        { status: 400 }
-      );
-    }
-
-    const supabase = createServiceSupabaseClient() as any;
-
-    // Verificar que la cuadrilla existe y pertenece a la organización
-    const { data: cuadrilla, error: cuadrillaError } = await supabase
-      .from('cuadrillas')
-      .select('id, org_id')
-      .eq('id', cuadrillaId)
-      .eq('org_id', organizacionId)
-      .single();
-
-    if (cuadrillaError || !cuadrilla) {
-      return NextResponse.json(
-        { success: false, error: 'Cuadrilla no encontrada' },
-        { status: 404 }
-      );
-    }
+    const { supabase, organizacionId } = await requireCuadrilla(cuadrillaId);
 
     // Soft delete: marcar como inactivo en lugar de eliminar
     const { error: updateError } = await supabase
@@ -336,16 +276,14 @@ export async function DELETE(
       );
     }
 
-    console.log('[CUADRILLA_SOCIOS_DELETE] Socio removido:', {
-      cuadrilla_id: cuadrillaId,
-      socio_id,
-    });
 
     return NextResponse.json({
       success: true,
       message: 'Socio removido de la cuadrilla exitosamente',
     });
   } catch (error) {
+    const sinAcceso = respuestaSinAcceso(error);
+    if (sinAcceso) return sinAcceso;
     console.error('[ERROR_CUADRILLA_SOCIOS_DELETE]', error);
     return NextResponse.json(
       {

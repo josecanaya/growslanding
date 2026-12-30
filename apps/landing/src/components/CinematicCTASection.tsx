@@ -1,5 +1,6 @@
 'use client';
 
+import { APP_WEB_URLS } from '@/lib/config';
 import { motion } from 'framer-motion';
 
 export function CinematicCTASection() {
@@ -57,13 +58,13 @@ export function CinematicCTASection() {
             viewport={{ once: true }}
             className="pt-8"
           >
-            <button className="group relative px-12 py-6 bg-grows-secondary text-grows-primary font-bold text-xl rounded-lg overflow-hidden transition-all duration-300 hover:scale-105 cinematic-glow-intense">
+            <a href={APP_WEB_URLS.register()} className="group relative px-12 py-6 bg-grows-secondary text-grows-primary font-bold text-xl rounded-lg overflow-hidden transition-all duration-300 hover:scale-105 cinematic-glow-intense">
               <span className="relative z-10 flex items-center">
                 Join the Build
                 <span className="ml-3 group-hover:translate-x-1 transition-transform duration-300">→</span>
               </span>
               <div className="absolute inset-0 bg-gradient-to-r from-grows-secondary to-grows-accent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-            </button>
+            </a>
           </motion.div>
 
           {/* Elementos de confianza */}

@@ -6,7 +6,7 @@ import {Mail, Phone, MapPin, Instagram, ArrowRight} from 'lucide-react';
 
 export function Footer() {
   return (
-    <footer className="bg-[#0D0D0D] text-white py-12 px-6 md:px-12">
+    <footer id="contacto" className="bg-[#0D0D0D] text-white py-12 px-6 md:px-12">
       <div className="max-w-screen-xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-10">
         {/* Columna 1: Logo + descripción */}
         <div className="flex flex-col items-center md:items-start text-center md:text-left">
@@ -60,22 +60,22 @@ export function Footer() {
               </Link>
             </li>
             <li>
-              <Link href="/es/soluciones" className="hover:text-white transition">
+              <Link href="/en#soluciones" className="hover:text-white transition">
                 Soluciones
               </Link>
             </li>
             <li>
-              <Link href="/es/roles" className="hover:text-white transition">
+              <Link href="/en#users" className="hover:text-white transition">
                 Roles
               </Link>
             </li>
             <li>
-              <Link href="/es/ecosistema" className="hover:text-white transition">
+              <Link href="/en#ecosystem" className="hover:text-white transition">
                 Ecosistema
               </Link>
             </li>
             <li>
-              <Link href="/es/precios" className="hover:text-white transition">
+              <Link href="/en#pricing" className="hover:text-white transition">
                 Precios
               </Link>
             </li>

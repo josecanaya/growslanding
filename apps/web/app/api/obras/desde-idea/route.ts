@@ -5,9 +5,9 @@ import { z } from 'zod';
 import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs';
 import { createServiceSupabaseClient } from '@/lib/supabase-server';
 import type { Database } from '@/lib/types/supabase.gen';
-import { listAccessibleOrgIds } from '@/lib/orgs';
+import { listCanvasPlanningOrgIds } from '@/lib/canvas/canvasPersistenceServer';
 import { buildObraInsertRow, stripMissingColumnFromInsert } from '@/lib/obras/obraInsertPayload';
-import { buildSeedIdeaCanvasSnapshot } from '@/lib/proyecto-vivo/seedIdeaCanvas';
+import { buildExampleSnapshot, buildEmptySnapshot } from '@/lib/obras/example';
 import { persistedToSupabaseRows } from '@/lib/canvas/canvasSupabaseMapper';
 import type { ObraGraphMode } from '@/lib/types/canvasMultinivel';
 
@@ -18,11 +18,13 @@ const bodySchema = z.object({
   org_id: z.string().uuid(),
   nombre: z.string().min(2).max(200).optional(),
   objetivo_texto: z.string().max(4000).optional(),
+  zona: z.string().trim().max(200).optional(),
+  ejemplo: z.boolean().optional(),
 });
 
 /**
  * POST /api/obras/desde-idea
- * Crea obra en modo proyecto_vivo + seed canvas (nodo estado Idea).
+ * Crea la obra con nombre y zona. Con `ejemplo` la llena con datos de muestra, marcados como tales.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -41,8 +43,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { org_id, nombre, objetivo_texto } = parsed.data;
-    const allowedOrgIds = await listAccessibleOrgIds(
+    const { org_id, nombre, objetivo_texto, zona, ejemplo } = parsed.data;
+    const allowedOrgIds = await listCanvasPlanningOrgIds(
       createServiceSupabaseClient(),
       user.id,
       user.email,
@@ -53,12 +55,13 @@ export async function POST(req: NextRequest) {
 
     const supabase = createServiceSupabaseClient();
     const supabaseAny = supabase as any;
-    const obraNombre = (nombre?.trim() || 'Nuevo proyecto').slice(0, 200);
+    const obraNombre = (ejemplo ? 'Obra de ejemplo' : nombre?.trim() || 'Nueva obra').slice(0, 200);
 
     let insertRow = {
       ...buildObraInsertRow({
         org_id,
         name: obraNombre,
+        address: zona || null,
         estado: 'activa',
         tipo_obra: 'proyecto_vivo',
       }),
@@ -91,7 +94,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const snapshot = buildSeedIdeaCanvasSnapshot(obra.name);
+    const snapshot = ejemplo ? buildExampleSnapshot(obra.name) : buildEmptySnapshot(obra.name);
     const rows = persistedToSupabaseRows(obra.id, obra.org_id, snapshot);
 
     const { error: patchObraErr } = await supabaseAny
@@ -99,13 +102,17 @@ export async function POST(req: NextRequest) {
       .update({
         name: rows.obrasPatch.name,
         canvas_project_kind: rows.obrasPatch.canvas_project_kind,
-        canvas_ui: rows.obrasPatch.canvas_ui,
+        canvas_ui: { ...(rows.obrasPatch.canvas_ui as Record<string, unknown>), ...(ejemplo ? { ejemplo: true } : {}) },
       })
       .eq('id', obra.id);
     if (patchObraErr) {
       console.warn('[desde-idea] patch obra canvas meta', patchObraErr.message);
     }
 
+    if (rows.budgetGroups.length > 0) {
+      const { error } = await supabaseAny.from('canvas_budget_groups').insert(rows.budgetGroups);
+      if (error) throw error;
+    }
     if (rows.nodes.length > 0) {
       const { error: insNodesErr } = await supabaseAny.from('canvas_nodes').insert(rows.nodes);
       if (insNodesErr) {
@@ -122,11 +129,16 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    if (rows.edges.length > 0) {
+      const { error } = await supabaseAny.from('canvas_edges').insert(rows.edges.map((edge) => ({ ...edge, obra_id: obra!.id, org_id: obra!.org_id })));
+      if (error) throw error;
+    }
+
     return NextResponse.json(
       {
         success: true,
         obra: { id: obra.id, name: obra.name, graph_mode: 'proyecto_vivo' },
-        redirectTo: `/cliente/tareas/${obra.id}/editor`,
+        redirectTo: `/obras/${obra.id}`,
       },
       { status: 201 },
     );

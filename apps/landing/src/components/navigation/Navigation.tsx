@@ -91,14 +91,15 @@ export function Navigation() {
               {isLangOpen && (
                 <div className="absolute right-0 mt-2 w-32 bg-white rounded-lg shadow-lg border border-gray-200 overflow-hidden">
                   {languages.map((lang) => (
-                    <button
+                    <Link
                       key={lang.code}
+                      href={`/${lang.code}`}
                       className="w-full text-left px-4 py-2 text-sm text-gray-800 hover:bg-gray-100 transition-colors duration-200 flex items-center space-x-2"
                       onClick={() => setIsLangOpen(false)}
                     >
                       <span>{lang.flag}</span>
                       <span>{lang.name}</span>
-                    </button>
+                    </Link>
                   ))}
                 </div>
               )}
@@ -172,14 +173,15 @@ export function Navigation() {
             <div className="px-3 py-2 border-t border-yellow-400/30 mt-2">
               <div className="space-y-2">
                 {languages.map((lang) => (
-                  <button
+                  <Link
                     key={lang.code}
+                      href={`/${lang.code}`}
                     className="flex items-center space-x-2 text-white/90 hover:text-yellow-400 px-3 py-2 text-base font-medium w-full text-left"
                     onClick={() => setIsOpen(false)}
                   >
                     <span>{lang.flag}</span>
                     <span>{lang.name}</span>
-                  </button>
+                  </Link>
                 ))}
               </div>
             </div>

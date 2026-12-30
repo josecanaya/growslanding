@@ -46,6 +46,12 @@ export function parseArgentineNumber(value: string): number | null {
 /**
  * Formatea un monto en pesos argentinos
  */
+/** Monto con su moneda; sin dato se toma pesos, como en el resto de la app. */
+export function formatMoneda(value: number | null | undefined, moneda?: string | null): string {
+  const codigo = (moneda || 'ARS').toUpperCase();
+  return codigo === 'ARS' ? formatPesos(value) : `${codigo} ${formatPesos(value).replace('$ ', '')}`;
+}
+
 export function formatPesos(value: number | null | undefined): string {
   if (value === null || value === undefined || isNaN(value)) {
     return '$ 0';

@@ -41,6 +41,16 @@ const nextConfig: NextConfig = {
       }
     ];
   },
+  // Pantallas viejas: los enlaces guardados siguen funcionando.
+  async redirects() {
+    return [
+      { source: '/obras', destination: '/cliente/dashboard', permanent: false },
+      { source: '/obras/nueva', destination: '/cliente/proyectos/nuevo', permanent: false },
+      { source: '/cliente/obras/nueva', destination: '/cliente/proyectos/nuevo', permanent: false },
+      { source: '/cliente/asignar', destination: '/cliente/presupuesto', permanent: false },
+      { source: '/cliente/organiza', destination: '/cliente/dashboard', permanent: false },
+    ];
+  },
   staticPageGenerationTimeout: 180,
   env: {
     NEXT_PUBLIC_WASM_PATH: '/wasm/',

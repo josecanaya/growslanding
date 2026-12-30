@@ -25,3 +25,9 @@ it('integra historial y un único objetivo en el general, sin escenarios ni edic
   expect(screen.getByText('Cómo se calcula el valor objetivo')).toBeTruthy();
   expect(screen.getByText('Comparables de Santa Fe')).toBeTruthy();
 });
+it('no promete ganancias y avisa que el valor puede bajar',()=>{
+  const {container}=render(<FinancialAnalysis obra={createScenarios()[1]} position={{quantity:3333,totalCents:349965}}/>);
+  expect(container.textContent).not.toMatch(/potencial|\+\d/i);
+  expect(screen.getByText('El valor de referencia es una estimación: puede subir o bajar.')).toBeTruthy();
+  expect(screen.getByText(/^Simulación/)).toBeTruthy();
+});

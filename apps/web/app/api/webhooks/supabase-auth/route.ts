@@ -21,10 +21,9 @@ function verifyWebhookSignature(
     ? signature.slice(7) 
     : signature;
   
-  return crypto.timingSafeEqual(
-    Buffer.from(digest),
-    Buffer.from(expectedSignature)
-  );
+  const recibida = Buffer.from(expectedSignature);
+  const calculada = Buffer.from(digest);
+  return recibida.length === calculada.length && crypto.timingSafeEqual(calculada, recibida);
 }
 
 export async function POST(request: NextRequest) {
@@ -33,8 +32,11 @@ export async function POST(request: NextRequest) {
     const signature = request.headers.get('x-supabase-signature') || '';
     const webhookSecret = process.env.SUPABASE_WEBHOOK_SECRET || '';
 
-    // Verificar firma si está configurada
-    if (webhookSecret && !verifyWebhookSignature(payload, signature, webhookSecret)) {
+    if (!webhookSecret) {
+      console.error('[WEBHOOK_AUTH] Falta SUPABASE_WEBHOOK_SECRET: se rechaza el aviso.');
+      return NextResponse.json({ error: 'Webhook sin configurar' }, { status: 503 });
+    }
+    if (!verifyWebhookSignature(payload, signature, webhookSecret)) {
       console.error('[WEBHOOK_AUTH] Firma inválida');
       return NextResponse.json(
         { error: 'Invalid signature' },

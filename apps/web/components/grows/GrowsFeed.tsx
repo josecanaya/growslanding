@@ -62,7 +62,7 @@ function currentRound(work: PublicObra) {
 function WorkAvatar({ work, size = 'size-11', rounded = 'rounded-full' }: { work: PublicObra; size?: string; rounded?: string }) {
   const cover = coverFor(work);
   return <span className={`grid ${size} ${rounded} shrink-0 place-items-center overflow-hidden bg-[#e6eedf] text-[#36503e]`}>
-    {cover ? <img src={cover.src} alt="" className="size-full object-cover" /> : <Building2 size={19} aria-hidden="true" />}
+    {cover ? <img src={cover.src} alt="" width={48} height={48} loading="lazy" decoding="async" className="size-full object-cover" /> : <Building2 size={19} aria-hidden="true" />}
   </span>;
 }
 
@@ -121,7 +121,7 @@ function RoundStrip({ work }: { work: PublicObra }) {
 }
 
 function ProgressPost({ work, post, social, signedIn }: { work: PublicObra; post?: WorkPost; social?: ObraSocial; signedIn: boolean }) {
-  const cover = post?.coverUrl ? { src: post.coverUrl, render: true } : coverFor(work);
+  const cover = post?.coverUrl ? { src: post.coverUrl, render: false } : coverFor(work);
   const content = post?.text ?? work.summary;
   const published = post ? { ...work, publishedAt: post.publishedAt } : work;
   const plan = post ? readPlanPost(post) : null;
@@ -160,7 +160,7 @@ function ProgressPost({ work, post, social, signedIn }: { work: PublicObra; post
       ) : content && <p className="whitespace-pre-wrap px-4 pb-3.5 leading-relaxed sm:px-5">{content}</p>}
       {cover ? (
         <Link href={workLink(work.id)} className="relative block">
-          <img src={cover.src} alt={cover.render ? `Render conceptual de ${work.title}` : `Portada de ${work.title}`} className="aspect-[4/5] w-full object-cover sm:aspect-[16/10]" />
+          <img src={cover.src} alt={cover.render ? `Render conceptual de ${work.title}` : post?.coverUrl ? `Imagen de ${post.title || work.title}` : `Portada de ${work.title}`} width={800} height={1000} loading="lazy" decoding="async" className="aspect-[4/5] w-full object-cover sm:aspect-[16/10]" />
           {cover.render && <span className="absolute left-3.5 top-3.5 rounded-full bg-[#172c24]/90 px-2.5 py-1.5 text-xs text-white">Render conceptual</span>}
           <span className="absolute inset-x-3.5 bottom-3.5 flex items-center gap-3.5 rounded-2xl bg-white px-3.5 py-3">{progress}</span>
         </Link>
@@ -257,7 +257,7 @@ function WorkDetail({ project, projects, role, social, comments, signedIn }: { p
       <header className="overflow-hidden rounded-3xl bg-[#1d3329] text-white">
         {cover && (
           <figure className="relative">
-            <img src={cover.src} alt={cover.render ? `Render conceptual de ${project.title}` : `Portada de ${project.title}`} className="h-[240px] w-full object-cover sm:h-[380px]" />
+            <img src={cover.src} alt={cover.render ? `Render conceptual de ${project.title}` : `Portada de ${project.title}`} width={1200} height={760} decoding="async" className="h-[240px] w-full object-cover sm:h-[380px]" />
             {cover.render && <figcaption className="absolute right-4 top-4 rounded-full bg-[#172c24]/90 px-2.5 py-1.5 text-xs text-white">Render conceptual</figcaption>}
           </figure>
         )}
@@ -306,7 +306,7 @@ function WorkDetail({ project, projects, role, social, comments, signedIn }: { p
             <h2 id="novedades" className="text-xl font-semibold tracking-tight">Novedades</h2>
             {news.map((post) => (
               <article key={post.id} className={card}>
-                {post.coverUrl && <img src={post.coverUrl} alt={`Render conceptual de ${project.title}`} loading="lazy" className="aspect-[16/9] w-full object-cover" />}
+                {post.coverUrl && <img src={post.coverUrl} alt={`Imagen de ${post.title || project.title}`} width={1200} height={675} loading="lazy" decoding="async" className="aspect-[16/9] w-full object-cover" />}
                 <div className="p-5">
                   <h3 className="font-semibold">{post.title}</h3>
                   <p className={`mt-0.5 text-[13px] ${muted}`}>{post.author} · {shortDate(post.publishedAt)}</p>

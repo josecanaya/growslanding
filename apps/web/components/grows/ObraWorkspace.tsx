@@ -7,16 +7,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, MoreHorizontal, Undo2 } from 'lucide-react';
 import { logout } from '@/lib/auth';
 import { getBrowserSupabaseClient } from '@/lib/supabase/browser-client';
+import { takeForObra } from '@/lib/obras/readSheet';
 import { STAGES, addPhase, addPredecessor, addTask, moveTask, phaseIdOf, predecessorsOf, removeNode, removePredecessor, stageStatus, updateNode, viewPlan, type StageId } from '@/lib/obras/planner';
 import PublicationEditor from './PublicationEditor';
+import DocumentsPanel from './planner/DocumentsPanel';
+import ImportPanel from './planner/ImportPanel';
 import NodePanel from './planner/NodePanel';
+import PlanSummary from './planner/PlanSummary';
 import PlanBoard from './planner/PlanBoard';
 import StageBar from './planner/StageBar';
 import { Empty, PackagesView, QuotesView, RoundView, WorkView, type Round, type Work } from './planner/StageViews';
 import { usePlan, type PlanError } from './planner/usePlan';
 import { card, days, money, primary, secondary } from './planner/ui';
 
-type View = StageId | 'publicacion';
+type View = StageId | 'publicacion' | 'archivos';
+const EXTRA_VIEWS = ['publicacion', 'archivos'];
 type Studio = { profile: unknown; rounds: Round[] };
 const NO_WORK: Work = { tasks: [], quotes: [], comparisons: [] };
 
@@ -46,6 +51,8 @@ export default function ObraWorkspace({ obraId }: { obraId: string }) {
   const [extraError, setExtraError] = useState(false);
   const [chosen, setChosen] = useState<View | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [importing, setImporting] = useState<{ file: File | null } | null>(null);
+  const [deleting, setDeleting] = useState('');
   const menu = useRef<HTMLDetailsElement>(null);
 
   const loadExtra = useCallback(async () => {
@@ -63,12 +70,15 @@ export default function ObraWorkspace({ obraId }: { obraId: string }) {
   useEffect(() => {
     const read = () => {
       const wanted = new URLSearchParams(window.location.search).get('vista');
-      setChosen(wanted === 'publicacion' || STAGES.some((stage) => stage.id === wanted) ? wanted as View : null);
+      setChosen(EXTRA_VIEWS.includes(wanted ?? '') || STAGES.some((stage) => stage.id === wanted) ? wanted as View : null);
     };
     read();
     window.addEventListener('popstate', read);
     return () => window.removeEventListener('popstate', read);
   }, []);
+
+  // El archivo elegido al crear la obra se abre solo, listo para revisar.
+  useEffect(() => { const file = takeForObra(obraId); if (file) setImporting({ file }); }, [obraId]);
 
   const view = useMemo(() => viewPlan(plan), [plan]);
   const published = useMemo(() => new Set(work.tasks.flatMap((task) => (task.canvas_node_id ? ['cn-' + task.canvas_node_id.toLowerCase()] : []))), [work.tasks]);
@@ -118,6 +128,15 @@ export default function ObraWorkspace({ obraId }: { obraId: string }) {
     } catch { return 'No pudimos confirmar la publicación. Recargá antes de reintentar.'; }
   }
 
+  async function removeExample() {
+    setDeleting('Borrando…');
+    try {
+      const response = await fetch(`/api/obras/${obraId}`, { method: 'DELETE' });
+      if (!response.ok) throw new Error();
+      router.push('/cliente/dashboard' as Route);
+    } catch { setDeleting('No se pudo borrar. Probá de nuevo.'); }
+  }
+
   const editor = `/cliente/tareas/${obraId}/editor`;
   const studioPath = `/obras/${obraId}/estudio`;
   const saveText = { guardado: 'Guardado', pendiente: 'Guardando…', guardando: 'Guardando…', error: 'Sin guardar', conflicto: 'Sin guardar' }[store.saveState];
@@ -131,10 +150,12 @@ export default function ObraWorkspace({ obraId }: { obraId: string }) {
         <div className="min-w-0 flex-1">{!store.error && <><h1 className="truncate text-lg font-semibold sm:text-xl">{store.name || 'Cargando obra…'}</h1>
           {view.tasks > 0 && <p className="truncate text-sm text-[#5c7266]">{days(view.days)} · {money(view.cost, view.currency)}</p>}</>}</div>
         {!store.loading && !store.error && <>
-          <span role="status" className={`hidden text-xs sm:block ${store.saveMessage ? 'font-medium text-[#973f1b]' : 'text-[#5c7266]'}`}>{saveText}</span>
+          <span role="status" className={`text-xs ${store.saveMessage ? 'font-medium text-[#973f1b]' : 'text-[#5c7266]'}`}>{saveText}</span>
           <button type="button" onClick={store.undo} disabled={!store.canUndo || !editable} aria-label="Deshacer" title="Deshacer" className="rounded-full p-2.5 hover:bg-white disabled:opacity-30"><Undo2 className="h-5 w-5" /></button>
           <details ref={menu} className="relative"><summary aria-label="Más opciones" className="cursor-pointer list-none rounded-full p-2.5 hover:bg-white [&::-webkit-details-marker]:hidden"><MoreHorizontal className="h-5 w-5" /></summary>
             <div className="absolute right-0 z-50 mt-1 w-64 rounded-2xl border border-[#e1e8e0] bg-white p-2 shadow-xl">
+              <button type="button" disabled={!editable} onClick={() => { setImporting({ file: null }); menu.current?.removeAttribute('open'); }} className="block w-full rounded-xl px-3 py-2.5 text-left text-sm hover:bg-[#f0f4ef] disabled:opacity-40">Importar Excel o CSV</button>
+              <button type="button" onClick={() => void open('archivos')} className="block w-full rounded-xl px-3 py-2.5 text-left text-sm hover:bg-[#f0f4ef]">Planos y archivos</button>
               <button type="button" onClick={() => void open('publicacion')} className="block w-full rounded-xl px-3 py-2.5 text-left text-sm hover:bg-[#f0f4ef]">Editar publicación</button>
               {links.map(([label, href]) => <button key={href} type="button" onClick={() => void go(href)} className="block w-full rounded-xl px-3 py-2.5 text-left text-sm hover:bg-[#f0f4ef]">{label}</button>)}
             </div></details>
@@ -142,12 +163,20 @@ export default function ObraWorkspace({ obraId }: { obraId: string }) {
       </header>
 
       {store.error ? <AccessProblem obraId={obraId} error={store.error} retry={() => { void store.reload(); void loadExtra(); }} /> : store.loading ? <div role="status" aria-label="Cargando" className="space-y-4"><div className="h-20 animate-pulse rounded-2xl bg-white" /><div className="h-96 animate-pulse rounded-2xl bg-white" /></div> : <>
-        <StageBar status={status} active={active === 'publicacion' ? null : active} onSelect={(id) => void open(id)} />
+        <StageBar status={status} active={active === 'publicacion' || active === 'archivos' ? null : active} onSelect={(id) => void open(id)} />
         {store.saveMessage && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl bg-[#fbeee8] px-4 py-3 text-sm text-[#7a3115]"><span className="flex-1">{store.saveMessage}</span>
           <button type="button" className={secondary} onClick={() => { if (store.saveState === 'conflicto') void store.reload(); else void flush(); }}>{store.saveState === 'conflicto' ? 'Recargar y descartar mis cambios' : 'Reintentar'}</button></div>}
         {extraError && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl bg-[#fbeee8] px-4 py-3 text-sm text-[#7a3115]"><span className="flex-1">No pudimos cargar una parte de la obra.</span><button type="button" onClick={() => void loadExtra()} className={secondary}>Reintentar</button></div>}
         {frozen && (active === 'plan' || active === 'fases') && <p className="rounded-xl bg-[#e5efe4] px-4 py-3 text-sm">El plan quedó fijo al abrir la ronda.</p>}
 
+        {store.example && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[#e4c56a] bg-[#fdf6e0] px-4 py-3 text-sm"><span className="flex-1"><strong>Obra de ejemplo.</strong> Los datos son inventados, para que pruebes. {deleting}</span>
+          <button type="button" onClick={() => void removeExample()} disabled={deleting === 'Borrando…'} className={secondary}>Borrar ejemplo</button></div>}
+        {importing && <ImportPanel key={importing.file?.name ?? 'elegir'} plan={plan} file={importing.file} editable={editable} onClose={() => setImporting(null)}
+          onImport={(next) => { change(() => next); setImporting(null); void open('plan'); }} />}
+        {(active === 'plan' || active === 'fases') && !importing && view.tasks > 0 && <PlanSummary view={view} plan={plan} editable={editable} onStart={(fechaInicio) => change((current) => ({ ...current, fechaInicio }))} />}
+        {(active === 'plan' || active === 'fases') && !importing && editable && view.tasks === 0 && <section className={`${card} flex flex-wrap items-center gap-3 p-5`}><div className="min-w-[14rem] flex-1"><h2 className="font-semibold">¿Ya tenés el presupuesto en una planilla?</h2><p className="mt-1 text-sm text-[#5c7266]">Subila y armamos las etapas, las tareas y los costos. Lo revisás antes de guardar.</p></div>
+          <button type="button" onClick={() => setImporting({ file: null })} className={primary}>Importar Excel o CSV</button></section>}
+        {active === 'archivos' && <DocumentsPanel obraId={obraId} />}
         {(active === 'plan' || active === 'fases') && <div className={selected ? 'grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_21rem]' : ''}>
           <PlanBoard view={view} detail={active === 'plan'} editable={editable} selectedId={selectedId} related={related}
             onSelect={(id) => setSelectedId(id === selectedId ? null : id)} onOpenPhase={() => void open('plan')}
@@ -163,10 +192,10 @@ export default function ObraWorkspace({ obraId }: { obraId: string }) {
         </div>}
         {active === 'ronda-inicial' && <Empty title="Ronda inicial: próximamente" text="Hoy la app permite una sola ronda por obra, con el plan ya terminado. Podés empezar por las fases."><button type="button" onClick={() => void open('fases')} className={primary}>Ir a las fases</button></Empty>}
         {active === 'ronda' && <RoundView view={view} round={studio?.rounds[0]} profileReady={Boolean(studio?.profile)} go={(href) => void go(href)} studio={studioPath} />}
-        {active === 'pliegos' && <PackagesView plan={plan} view={view} publishedIds={published} canPublish={studio != null} onPublish={publish} go={(href) => void go(href)} editor={`${editor}?panel=presupuestos`} />}
+        {active === 'pliegos' && <PackagesView plan={plan} view={view} publishedIds={published} canPublish={studio != null} onPublish={publish} go={(href) => void go(href)} obraId={obraId} />}
         {active === 'aprobacion' && <QuotesView work={work} go={(href) => void go(href)} approve={`/cliente/presupuesto?obra=${obraId}`} />}
         {active === 'ejecucion' && <WorkView tasks={work.tasks} title="La obra todavía no arrancó" text="Los trabajos aparecen acá cuando los publicás desde Pliegos." go={(href) => void go(href)} detail={`/cliente/tareas/${obraId}`} />}
-        {active === 'certificacion' && <WorkView tasks={work.tasks.filter((task) => ['para_validar', 'validada'].includes(task.estado))} title="Nada para certificar todavía" text="Vas a ver acá los trabajos terminados que esperan tu revisión." go={(href) => void go(href)} detail={`/cliente/tareas/${obraId}`} />}
+        {active === 'certificacion' && <WorkView tasks={work.tasks.filter((task) => ['para_validar', 'validada'].includes(task.estado))} title="Nada para certificar todavía" text="Vas a ver acá los trabajos terminados que esperan tu revisión." go={(href) => void go(href)} detail={`/cliente/validar?obra=${obraId}`} action="Revisar y certificar" />}
         {active === 'publicacion' && <section className={`${card} p-6`}><PublicationEditor obraId={obraId} /></section>}
       </>}
     </div>

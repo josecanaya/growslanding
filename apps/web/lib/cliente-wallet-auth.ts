@@ -2,7 +2,8 @@ import { cookies } from 'next/headers';
 import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs';
 
 import type { Database } from '@/lib/types/supabase.gen';
-import { normalizeRole, type UserRole } from '@/lib/roles';
+import { profileRoles } from '@/lib/auth/profile-roles';
+import type { UserRole } from '@/lib/roles';
 import { createServiceSupabaseClient } from '@/lib/supabase-server';
 
 export type ClienteWalletAuthContext = {
@@ -24,45 +25,22 @@ export async function requireClienteWalletAuth(): Promise<ClienteWalletAuthConte
     throw new Error('NO_AUTENTICADO');
   }
 
-  const appMeta = (user.app_metadata ?? {}) as Record<string, unknown>;
-  const userMeta = (user.user_metadata ?? {}) as Record<string, unknown>;
-  const role = normalizeRole(appMeta.role ?? userMeta.role);
-  if (role !== 'CLIENTE_TECNICO' && role !== 'ADMIN') {
+  // El perfil (`user_metadata`) lo edita la propia cuenta: el rol sale solo de lo que asigna el servidor.
+  const roles = profileRoles({ app_metadata: user.app_metadata });
+  const role: UserRole | null = roles.includes('ADMIN') ? 'ADMIN' : roles.includes('CLIENTE_TECNICO') ? 'CLIENTE_TECNICO' : null;
+  if (!role) {
     throw new Error('FORBIDDEN_ROLE');
   }
 
-  const supabase = createServiceSupabaseClient();
-  const supabaseAny = supabase as any;
-
-  const metadataOrgId =
-    typeof userMeta.org_id === 'string'
-      ? userMeta.org_id
-      : typeof appMeta.org_id === 'string'
-        ? appMeta.org_id
-        : null;
-
-  let orgId: string | null = null;
-  if (metadataOrgId) {
-    const { data: metadataOrg } = await supabaseAny
-      .from('organizations')
-      .select('id, user_id')
-      .eq('id', metadataOrgId)
-      .maybeSingle();
-    if (metadataOrg?.user_id === user.id || role === 'ADMIN') {
-      orgId = metadataOrg.id;
-    }
-  }
-
-  if (!orgId) {
-    const { data: ownerOrg } = await supabaseAny
-      .from('organizations')
-      .select('id')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: true })
-      .limit(1)
-      .maybeSingle();
-    orgId = ownerOrg?.id ?? null;
-  }
+  // La organización es la que tiene a esta cuenta como dueña en la base.
+  const { data: ownerOrg } = await (createServiceSupabaseClient() as any)
+    .from('organizations')
+    .select('id')
+    .eq('user_id', user.id)
+    .order('created_at', { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  const orgId: string | null = ownerOrg?.id ?? null;
 
   if (!orgId) {
     throw new Error('ORG_NO_ENCONTRADA');

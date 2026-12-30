@@ -3,14 +3,16 @@ import { EscrowService } from "@/lib/services/escrow.service";
 
 export async function POST(request: NextRequest) {
   const configuredSecret = process.env.MP_WEBHOOK_SECRET ?? '';
-  if (configuredSecret) {
-    const incomingSecret =
-      request.headers.get('x-webhook-secret') ??
-      request.headers.get('x-mp-webhook-secret') ??
-      '';
-    if (incomingSecret !== configuredSecret) {
-      return NextResponse.json({ error: 'Unauthorized webhook' }, { status: 401 });
-    }
+  if (!configuredSecret) {
+    console.error('[payments.webhook] Falta MP_WEBHOOK_SECRET: se rechaza el aviso.');
+    return NextResponse.json({ error: 'Webhook sin configurar' }, { status: 503 });
+  }
+  const incomingSecret =
+    request.headers.get('x-webhook-secret') ??
+    request.headers.get('x-mp-webhook-secret') ??
+    '';
+  if (incomingSecret !== configuredSecret) {
+    return NextResponse.json({ error: 'Unauthorized webhook' }, { status: 401 });
   }
 
   try {

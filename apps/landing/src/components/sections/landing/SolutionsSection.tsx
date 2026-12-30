@@ -131,7 +131,7 @@ export function SolutionsSection() {
       id: 8,
       icon: TrendingUp,
       title: "Analítica en Tiempo Real",
-      description: "Dashboard de KPIs: avance físico, horas trabajadas, costos y reputación por usuario.",
+      description: "Dashboard de KPIs: avance físico, horas trabajadas y costos.",
     }
   ];
 

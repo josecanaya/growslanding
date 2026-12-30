@@ -194,7 +194,7 @@ export function EcosystemEnterprise() {
               <p className="text-xs text-[#6B7280] font-['Inter'] font-normal">Reportes y análisis</p>
             </div>
 
-            {/* Reputation Ledger */}
+            {/* Trabajos certificados */}
             <div className="text-center group">
               <div className="relative w-20 h-20 sm:w-24 sm:h-24 bg-[#F8F5FF] rounded-full flex items-center justify-center mx-auto mb-3 sm:mb-4 shadow-sm border border-[#8B5CF6]/20 hover:shadow-md transition-all duration-300 hover:border-[#8B5CF6] cursor-pointer">
                 <svg className="w-5 h-5 sm:w-6 sm:h-6 text-[#8B5CF6]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -202,8 +202,8 @@ export function EcosystemEnterprise() {
                 </svg>
                 <div className="absolute inset-0 rounded-full border-2 border-dashed border-[#1E40AF] opacity-30 group-hover:opacity-50 transition-all duration-300"></div>
               </div>
-              <h4 className="text-sm md:text-base font-medium text-[#1E293B] mb-1 font-['Inter']">Reputation Ledger</h4>
-              <p className="text-xs text-[#6B7280] font-['Inter'] font-normal">Sistema de reputación</p>
+              <h4 className="text-sm md:text-base font-medium text-[#1E293B] mb-1 font-['Inter']">Trabajos certificados</h4>
+              <p className="text-xs text-[#6B7280] font-['Inter'] font-normal">Historial del contratista</p>
             </div>
 
             {/* Alert System */}

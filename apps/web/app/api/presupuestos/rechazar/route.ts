@@ -1,8 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServiceSupabaseClient } from '@/lib/supabase-server';
-import { cookies } from 'next/headers';
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs';
-import type { Database } from '@/lib/types/supabase.gen';
+import { requireObraAccess, requireTareasDeObra, respuestaSinAcceso } from '@/lib/obra-access';
 
 export const runtime = 'nodejs';
 
@@ -27,38 +24,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Autenticación
-    const cookieStore = await cookies();
-    const supabaseAuth = createRouteHandlerClient<Database>({
-      cookies: () => cookieStore as any,
-    });
-
-    const { data: { user }, error: authError } = await supabaseAuth.auth.getUser();
-    if (authError || !user) {
-      return NextResponse.json(
-        { success: false, error: 'No autenticado' },
-        { status: 401 }
-      );
-    }
-
-    const supabase = createServiceSupabaseClient();
+    // Solo el dueño o un líder de la organización de esta obra.
+    const { user, supabase, orgId } = await requireObraAccess(obra_id, true);
     const supabaseAny = supabase as any;
-
-    // Obtener org_id desde la obra
-    const { data: obraData, error: obraError } = await supabaseAny
-      .from('obras')
-      .select('org_id')
-      .eq('id', obra_id)
-      .maybeSingle();
-
-    if (obraError || !obraData) {
-      return NextResponse.json(
-        { success: false, error: 'Obra no encontrada' },
-        { status: 404 }
-      );
-    }
-
-    const orgId = obraData.org_id;
+    await requireTareasDeObra(supabase, obra_id, tarea_ids);
 
     // Obtener datos del socio (permitir org_id desincronizado; la obra ya fija orgId)
     let { data: socioData, error: socioError } = await supabaseAny
@@ -195,6 +164,8 @@ export async function POST(request: NextRequest) {
       message: `Presupuesto rechazado para ${tarea_ids.length} tarea${tarea_ids.length === 1 ? '' : 's'}`,
     });
   } catch (error: any) {
+    const sinAcceso = respuestaSinAcceso(error);
+    if (sinAcceso) return sinAcceso;
     console.error('[POST /api/presupuestos/rechazar] Excepción:', error);
     return NextResponse.json(
       { success: false, error: error?.message ?? 'Error interno' },

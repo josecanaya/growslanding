@@ -4,6 +4,7 @@ import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import type { Route } from 'next';
 import Image from 'next/image';
+import Link from 'next/link';
 import { createClientComponentClient } from '@supabase/auth-helpers-nextjs';
 
 import { Button } from '@/components/ui/button';
@@ -17,19 +18,20 @@ import {
   type UserRole,
 } from '@/lib/roles';
 import { safeReturnPath } from '@/lib/auth/public-paths';
+import { aceptacionDeTerminos, mensajeDeAuth } from '@/lib/auth/form';
 import { RELAX_CLIENT_AUTH_THROTTLE } from '@/lib/config';
 
 const ROLE_CHOICES: Array<{ key: UserRole; title: string; description: string }> =
   [
     {
       key: 'CLIENTE_TECNICO',
-      title: 'Soy Cliente Técnico',
-      description: 'Gestiono obras, coordino a socios y valido avances.',
+      title: 'Proyecto o dirijo obras',
+      description: 'Armo el plan, pido precios y controlo los avances.',
     },
     {
       key: 'SOCIO',
-      title: 'Soy Socio Constructor',
-      description: 'Ejecuto tareas en obra y reporto avances con mi equipo.',
+      title: 'Hago trabajos en obra',
+      description: 'Cotizo, trabajo con mi equipo y muestro los avances.',
     },
   ];
 
@@ -100,7 +102,7 @@ function SelectRolePageContent() {
       return;
     }
 
-    setStatusMessage('Guardando tu rol...');
+    setStatusMessage(null);
 
     if (devModeEnabled && role === 'ADMIN') {
       const target = redirectTarget ?? getDefaultRouteForRole('ADMIN');
@@ -116,6 +118,12 @@ function SelectRolePageContent() {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'No se pudo habilitar el perfil.');
+      // Quien entró con Google acepta los términos en esta pantalla: queda la fecha.
+      const { data: current } = await supabase.auth.getUser();
+      if (current.user && !current.user.user_metadata?.terms_accepted_at) {
+        const accepted = await supabase.auth.updateUser({ data: aceptacionDeTerminos() });
+        if (accepted.error) throw accepted.error;
+      }
       const refreshed = await supabase.auth.refreshSession();
       if (refreshed.error) throw refreshed.error;
       const resolvedRole = role;
@@ -125,9 +133,7 @@ function SelectRolePageContent() {
     } catch (error) {
       console.error('[SELECT_ROLE_ERROR]', error);
       setStatusMessage(
-        error instanceof Error
-          ? error.message
-          : 'No pudimos guardar tu rol. Intenta nuevamente.'
+        mensajeDeAuth(error, 'No pudimos guardar tu elección. Probá de nuevo.')
       );
     } finally {
       setLoading(false);
@@ -139,19 +145,19 @@ function SelectRolePageContent() {
       <div className="flex w-full max-w-6xl flex-col items-center justify-center gap-16 md:flex-row">
         {/* Columna izquierda: Formulario */}
         <div className="flex w-full max-w-2xl items-center justify-center">
-          <Card className="w-full rounded-lg border border-gray-200 bg-white p-10 shadow-sm">
+          <Card className="w-full rounded-lg border border-gray-200 bg-white p-6 shadow-sm sm:p-10">
             <CardContent className="space-y-8 p-0">
               <header className="space-y-2 text-center">
                 <h1 className="text-2xl font-semibold text-[#002E5D]">
-                  Bienvenido a GROWS
+                  ¿Qué querés hacer en GROWS?
                 </h1>
                 <p className="text-sm text-gray-600">
-                  Elegí tu rol para configurar la experiencia adecuada.
+                  Elegí por dónde empezar. Después podés usar los dos espacios.
                 </p>
               </header>
 
               {statusMessage ? (
-                <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
                   {statusMessage}
                 </div>
               ) : null}
@@ -174,10 +180,21 @@ function SelectRolePageContent() {
                       </p>
                     </div>
                     <span className="mt-6 inline-flex items-center rounded-md bg-[#002E5D] px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors group-hover:bg-[#003d7a]">
-                      Continuar
+                      {loading ? 'Guardando…' : 'Continuar'}
                     </span>
                   </button>
                 ))}
+              </div>
+
+              <div className="space-y-3 text-center text-sm text-gray-600">
+                <p>
+                  Al continuar aceptás los{' '}
+                  <Link href={'/terminos' as Route} target="_blank" className="font-medium text-[#002E5D] underline">Términos</Link> y la{' '}
+                  <Link href={'/privacidad' as Route} target="_blank" className="font-medium text-[#002E5D] underline">Privacidad</Link>.
+                </p>
+                <Link href={'/inversores' as Route} className="inline-block font-medium text-[#002E5D] hover:underline">
+                  Por ahora solo quiero ver obras
+                </Link>
               </div>
 
               {devModeEnabled ? (

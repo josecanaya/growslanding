@@ -119,10 +119,10 @@ export function ProblemSection() {
               <p className="text-base text-gray-300 mb-6 max-w-2xl mx-auto leading-relaxed">
                 Si estás experimentando estos problemas en tus obras, GROWS tiene la solución perfecta para ti.
               </p>
-              <button className="group bg-white text-gray-900 px-8 py-3 rounded-lg text-base font-bold hover:bg-gray-100 hover:shadow-lg transition-all duration-300 flex items-center justify-center gap-2 mx-auto hover:scale-105">
+              <a href="#soluciones" className="group bg-white text-gray-900 px-8 py-3 rounded-lg text-base font-bold hover:bg-gray-100 hover:shadow-lg transition-all duration-300 flex items-center justify-center gap-2 mx-auto hover:scale-105">
                 Ver la Solución
                 <ArrowRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
-              </button>
+              </a>
             </div>
           </div>
         </div>

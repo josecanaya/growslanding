@@ -2,15 +2,42 @@ import { computeGlobalTaskSchedule } from '@/components/cliente/canvas-editor/bu
 import type { CanvasBudgetGroup, CanvasNode, CanvasPrecedenceEdge } from '@/lib/types/canvasMultinivel';
 
 /** Parte editable de la obra. Todas las operaciones devuelven un plan nuevo. */
-export type Plan = { nodes: CanvasNode[]; edges: CanvasPrecedenceEdge[]; budgetGroups: CanvasBudgetGroup[] };
+export type Plan = { nodes: CanvasNode[]; edges: CanvasPrecedenceEdge[]; budgetGroups: CanvasBudgetGroup[]; fechaInicio?: string | null };
 export type PlanRow = { task: CanvasNode; start: number; end: number; critical: boolean };
 export type PlanPhase = { id: string | null; title: string; rows: PlanRow[]; start: number; end: number; cost: number };
 export type PlanView = { phases: PlanPhase[]; days: number; cost: number; currency: string; tasks: number; critical: number };
-export type TaskChanges = Partial<Pick<CanvasNode, 'title' | 'duracionDias' | 'capitalAmount' | 'descripcion'>>;
+export type TaskChanges = Partial<Pick<CanvasNode, 'title' | 'duracionDias' | 'capitalAmount' | 'descripcion' | 'cantidad' | 'unidad' | 'precioUnitario'>>;
 
 const isPrecedence = (edge: CanvasPrecedenceEdge) => !edge.relation || edge.relation === 'precede';
-const newId = (prefix: 'cn' | 'ce' | 'bg') => `${prefix}-${crypto.randomUUID()}`;
-const link = (sourceId: string, targetId: string): CanvasPrecedenceEdge => ({ id: newId('ce'), sourceId, targetId, critical: false });
+export const newId = (prefix: 'cn' | 'ce' | 'bg') => `${prefix}-${crypto.randomUUID()}`;
+export const link = (sourceId: string, targetId: string): CanvasPrecedenceEdge => ({ id: newId('ce'), sourceId, targetId, critical: false });
+
+export const roundCents = (value: number) => Math.round(value * 100) / 100;
+
+/** Fecha del día `day` del plan (0 = primer día), en días corridos. */
+export function planDate(start: string, day: number): Date {
+  const [year, month, date] = start.split('-').map(Number);
+  return new Date(year, month - 1, date + day);
+}
+
+/** Cuánto se gasta por mes, repartiendo el costo de cada tarea parejo entre sus días. */
+export function disbursements(view: PlanView, start?: string | null): { label: string; amount: number }[] {
+  const months = new Map<string, { order: number; amount: number }>();
+  for (const row of view.phases.flatMap((phase) => phase.rows)) {
+    const cost = Number(row.task.capitalAmount ?? 0);
+    if (!cost) continue;
+    const length = Math.max(1, row.end - row.start);
+    for (let day = row.start; day < row.start + length; day += 1) {
+      const date = start ? planDate(start, day) : null;
+      const order = date ? date.getFullYear() * 12 + date.getMonth() : Math.floor(day / 30);
+      const label = date ? date.toLocaleDateString('es-AR', { month: 'short', year: 'numeric' }) : `Mes ${order + 1}`;
+      const item = months.get(label) ?? { order, amount: 0 };
+      item.amount += cost / length;
+      months.set(label, item);
+    }
+  }
+  return [...months].sort((a, b) => a[1].order - b[1].order).map(([label, item]) => ({ label, amount: item.amount }));
+}
 
 /** Fase de una tarea: el contenedor que cuelga directo de la obra. */
 export function phaseIdOf(nodes: CanvasNode[], nodeId: string): string | null {
@@ -54,7 +81,7 @@ export function viewPlan(plan: Plan): PlanView {
   };
 }
 
-function groupForPhase(plan: Plan, phaseId: string | null): { plan: Plan; groupId?: string } {
+export function groupForPhase(plan: Plan, phaseId: string | null): { plan: Plan; groupId?: string } {
   const phase = plan.nodes.find((node) => node.id === phaseId);
   if (!phase) return { plan };
   const used = plan.nodes.find((node) => node.type === 'tarea' && node.budgetGroupId && phaseIdOf(plan.nodes, node.id) === phaseId)?.budgetGroupId;
@@ -68,7 +95,7 @@ function groupForPhase(plan: Plan, phaseId: string | null): { plan: Plan; groupI
  * Sin vínculos entre fases, el cronograma las encadena solo. El primer vínculo explícito apaga esa
  * cadena, así que antes la dejamos escrita para que ninguna fase se corra al día 1.
  */
-function keepPhaseOrder(plan: Plan): Plan {
+export function keepPhaseOrder(plan: Plan): Plan {
   const tasks = new Set(plan.nodes.filter((node) => node.type === 'tarea').map((node) => node.id));
   const taskEdges = plan.edges.filter((edge) => tasks.has(edge.sourceId) && tasks.has(edge.targetId));
   if (taskEdges.some((edge) => phaseIdOf(plan.nodes, edge.sourceId) !== phaseIdOf(plan.nodes, edge.targetId))) return plan;
@@ -113,9 +140,16 @@ export function addTask(plan: Plan, phaseId: string | null, input: { title: stri
 
 export function updateNode(plan: Plan, id: string, changes: TaskChanges): Plan {
   const currency = planCurrency(plan.nodes);
-  return { ...plan, nodes: plan.nodes.map((node) => node.id !== id ? node : {
-    ...node, ...changes,
-    ...(changes.capitalAmount != null ? { capitalCurrency: node.capitalCurrency ?? currency } : {}),
+  return { ...plan, nodes: plan.nodes.map((node) => {
+    if (node.id !== id) return node;
+    const next = { ...node, ...changes };
+    // Cantidad por precio manda sobre el total; si se escribe el total, el precio se ajusta.
+    if (('cantidad' in changes || 'precioUnitario' in changes) && next.cantidad != null && next.precioUnitario != null) {
+      next.capitalAmount = roundCents(next.cantidad * next.precioUnitario);
+    } else if ('capitalAmount' in changes && next.precioUnitario != null) {
+      next.precioUnitario = next.capitalAmount != null && next.cantidad ? roundCents(next.capitalAmount / next.cantidad) : null;
+    }
+    return next.capitalAmount != null ? { ...next, capitalCurrency: node.capitalCurrency ?? currency } : next;
   }) };
 }
 

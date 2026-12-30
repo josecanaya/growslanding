@@ -1,1 +1,0 @@
-export { DetalleObra } from './DetalleObra';
